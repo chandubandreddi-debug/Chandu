@@ -120,9 +120,15 @@ python trader-news/news_indian.py --keywords nifty "bank nifty"
 
 ### 5. Time Machine Replay
 ```bash
-python trader-timemachine/timemachine_indian.py --entry 22600 --stop 22520 --target 22760 --runs 5000
+python trader-timemachine/timemachine_indian.py --entry 22600 --stop 22520 --target 22760 --entry-time 09:30 --runs 5000
 ```
-*Simulates 5,000 outcomes based on 75 five-minute bars per session.*
+*Simulates 5,000 outcomes over the five-minute bars left between the entry time and the 15:15 IST square-off. A target below the entry is simulated as a short. Add `--seed` to repeat a run exactly.*
+
+### 5b. Exit Planner
+```bash
+python trader-exit/exit_indian.py --entry 26100 --or-high 26080 --or-low 26000 --rr 2 --side long
+```
+*Sets the stop at the opening-range midpoint (or 0.5% away) and the target at the chosen reward:risk, for long or short trades. A stop on the wrong side of the entry is refused.*
 
 ### 6. Risk Check & Gatekeeper
 ```bash

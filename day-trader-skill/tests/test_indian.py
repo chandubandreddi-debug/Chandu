@@ -430,57 +430,142 @@ class Entry(unittest.TestCase):
 
 
 class Exit(unittest.TestCase):
-    def test_stop_at_the_range_midpoint(self):
+    def test_long_stop_at_the_range_midpoint(self):
         p = exitp.plan_exit("NIFTY", 26100, or_high=26080, or_low=26000, risk_reward=2)
-        self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (26040.0, 60.0, 26220.0))
+        self.assertEqual((p["side"], p["stop_loss"], p["risk_per_share"], p["target"]), ("long", 26040.0, 60.0, 26220.0))
         self.assertEqual((p["reward_to_risk"], p["flat_by_time"]), ("2:1", "15:15 IST"))
 
-    def test_default_half_percent_stop(self):
+    def test_long_default_half_percent_stop(self):
         p = exitp.plan_exit("NIFTY", 20000)
         self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (19900.0, 100.0, 20150.0))
         self.assertEqual(p["reward_per_share"], 150.0)
 
+    def test_short_stop_at_the_range_midpoint(self):
+        p = exitp.plan_exit("NIFTY", 25980, or_high=26080, or_low=26000, risk_reward=2, side="short")
+        self.assertEqual((p["side"], p["stop_loss"], p["risk_per_share"], p["target"]), ("short", 26040.0, 60.0, 25860.0))
+        self.assertEqual(p["reward_per_share"], 120.0)
+
+    def test_short_default_stop_is_above_the_entry(self):
+        p = exitp.plan_exit("NIFTY", 20000, side="SHORT")
+        self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (20100.0, 100.0, 19850.0))
+
+    def test_a_stop_on_the_wrong_side_is_refused(self):
+        # long entry inside the range: the midpoint is above the entry
+        with self.assertRaisesRegex(ValueError, "not below the entry"):
+            exitp.plan_exit("NIFTY", 26030, or_high=26080, or_low=26000)
+        # short entry above the midpoint
+        with self.assertRaisesRegex(ValueError, "not above the entry"):
+            exitp.plan_exit("NIFTY", 26100, or_high=26080, or_low=26000, side="short")
+        # entry exactly at the midpoint: zero risk is no plan
+        with self.assertRaises(ValueError):
+            exitp.plan_exit("NIFTY", 26040, or_high=26080, or_low=26000)
+
+    def test_bad_inputs(self):
+        for kwargs in ({"side": "sideways"}, {"or_high": 26000}, {"or_high": 25900, "or_low": 26000},
+                       {"risk_reward": 0}):
+            with self.assertRaises(ValueError, msg=kwargs):
+                exitp.plan_exit("NIFTY", 26100, **kwargs)
+        with self.assertRaises(ValueError):
+            exitp.plan_exit("NIFTY", 0)
+        with self.assertRaisesRegex(ValueError, "at or below zero"):
+            exitp.plan_exit("X", 10, or_high=16, or_low=14, risk_reward=3, side="short")
+
     def test_cli(self):
         out = run_main(exitp, "--entry", "20000", "--rr", "1")
         self.assertIn("Take Profit:      ₹20,100.00", out)
+        out = run_main(exitp, "--entry", "20000", "--rr", "1", "--side", "short")
+        self.assertIn("(short)", out)
+        self.assertIn("Take Profit:      ₹19,900.00", out)
+
+    def test_cli_refusal_is_one_line_and_exit_2(self):
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as cm, redirect_stderr(err):
+            run_main(exitp, "--entry", "26030", "--or-high", "26080", "--or-low", "26000")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn("not below the entry", err.getvalue())
 
 
 # --------------------------------------------------------------------------- time machine
 
 
 class TimeMachine(unittest.TestCase):
+    def test_bars_until_square_off(self):
+        self.assertEqual(tm.bars_until_square_off("09:15"), 72)
+        self.assertEqual(tm.bars_until_square_off("09:30"), 69)
+        self.assertEqual(tm.bars_until_square_off("09:31"), 68)  # mid-bar: counts from the next bar
+        self.assertEqual(tm.bars_until_square_off("12:00"), 39)
+        self.assertEqual(tm.bars_until_square_off("15:10"), 1)
+        self.assertEqual(tm.bars_until_square_off(datetime.time(14, 15)), 12)
+        for bad in ("09:14", "15:15", "16:00", "9.30", "noon"):
+            with self.assertRaises(ValueError, msg=bad):
+                tm.bars_until_square_off(bad)
+
     def test_rates_add_up_to_100(self):
-        random.seed(7)
-        r = tm.simulate_trade(26000, 25950, 26100, iterations=500)
+        r = tm.simulate_trade(26000, 25950, 26100, iterations=500, seed=7)
         self.assertAlmostEqual(r["target_rate_pct"] + r["stop_rate_pct"] + r["market_close_pct"], 100, places=1)
-        self.assertEqual((r["iterations"], r["session_bars"], r["reward_to_risk"]), (500, 75, 2.0))
+        self.assertEqual((r["iterations"], r["side"], r["entry_time"], r["bars_to_square_off"], r["reward_to_risk"]),
+                         (500, "long", "09:30", 69, 2.0))
 
     def test_same_seed_same_result(self):
-        random.seed(11)
-        a = tm.simulate_trade(26000, 25950, 26100, iterations=300)
-        random.seed(11)
-        b = tm.simulate_trade(26000, 25950, 26100, iterations=300)
+        a = tm.simulate_trade(26000, 25950, 26100, iterations=300, seed=11)
+        b = tm.simulate_trade(26000, 25950, 26100, iterations=300, seed=11)
         self.assertEqual(a, b)
+        self.assertNotEqual(a, tm.simulate_trade(26000, 25950, 26100, iterations=300, seed=12))
+
+    def test_a_late_entry_has_less_time_to_resolve(self):
+        early = tm.simulate_trade(26000, 25800, 26200, iterations=2000, seed=1, entry_time="09:30")
+        late = tm.simulate_trade(26000, 25800, 26200, iterations=2000, seed=1, entry_time="14:30")
+        self.assertEqual(late["bars_to_square_off"], 9)
+        self.assertGreater(late["market_close_pct"], early["market_close_pct"] + 30)
+
+    def test_the_replay_stops_at_square_off(self):
+        # count the random draws: one per bar, never past 15:15
+        draws = []
+        real = random.Random(3)
+        class Counting:
+            def gauss(self, mu, sigma):
+                draws.append(1)
+                return real.gauss(mu, sigma)
+        with mock.patch.object(tm.random, "Random", return_value=Counting()):
+            tm.simulate_trade(26000, 1, 10**9, iterations=4, seed=0, entry_time="15:00")
+        self.assertEqual(len(draws), 4 * 3)
 
     def test_a_tight_stop_is_hit_more_than_a_far_target(self):
-        random.seed(3)
-        r = tm.simulate_trade(26000, 25990, 26500, iterations=1000)
+        r = tm.simulate_trade(26000, 25990, 26500, iterations=1000, seed=3)
         self.assertGreater(r["stop_rate_pct"], r["target_rate_pct"])
 
-    def test_far_levels_mostly_reach_the_close(self):
-        random.seed(5)
-        r = tm.simulate_trade(26000, 20000, 32000, iterations=200)
+    def test_far_levels_reach_the_square_off(self):
+        r = tm.simulate_trade(26000, 20000, 32000, iterations=200, seed=5)
         self.assertEqual(r["market_close_pct"], 100.0)
 
     def test_short_trades_mirror_longs(self):
-        random.seed(9)
-        r = tm.simulate_trade(26000, 26010, 25500, iterations=1000)
+        r = tm.simulate_trade(26000, 26010, 25500, iterations=1000, seed=9)
+        self.assertEqual(r["side"], "short")
         self.assertGreater(r["stop_rate_pct"], r["target_rate_pct"])
         self.assertEqual(r["reward_to_risk"], 50.0)
 
-    def test_zero_stop_distance(self):
-        random.seed(1)
-        self.assertEqual(tm.simulate_trade(100, 100, 110, iterations=10)["reward_to_risk"], 0)
+    def test_inconsistent_plans_are_refused(self):
+        for entry_, stop, target in ((100, 100, 110), (100, 105, 110), (100, 95, 90), (100, 95, 100)):
+            with self.assertRaises(ValueError, msg=(entry_, stop, target)):
+                tm.simulate_trade(entry_, stop, target, iterations=10)
+        with self.assertRaises(ValueError):
+            tm.simulate_trade(100, 95, 110, iterations=0)
+
+    def test_cli(self):
+        out = run_main(tm, "--entry", "26000", "--stop", "25950", "--target", "26100",
+                       "--entry-time", "13:00", "--runs", "200", "--seed", "4")
+        self.assertIn("Entry at 13:00 IST: 27 five-minute bars to the 15:15 square-off", out)
+        res = json.loads(run_main(tm, "--entry", "26000", "--stop", "25950", "--target", "26100",
+                                  "--runs", "200", "--seed", "4", "--json"))
+        self.assertEqual(res, tm.simulate_trade(26000, 25950, 26100, iterations=200, seed=4))
+
+    def test_cli_refusal(self):
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as cm, redirect_stderr(err):
+            run_main(tm, "--entry", "26000", "--stop", "26050", "--target", "26100")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("stop must be below the entry", err.getvalue())
 
 
 # --------------------------------------------------------------------------- news
