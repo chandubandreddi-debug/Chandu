@@ -107,9 +107,28 @@ class Calendar(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Christmas", msg)
 
-    def test_holiday_dates_are_valid_2026_dates(self):
-        for day in cal.NSE_HOLIDAYS_2026:
-            self.assertEqual(datetime.date.fromisoformat(day).year, 2026, day)
+    def test_holiday_dates_are_valid_and_in_their_year(self):
+        for year, table in ((2026, cal.NSE_HOLIDAYS_2026), (2027, cal.NSE_HOLIDAYS_2027)):
+            for day in table:
+                self.assertEqual(datetime.date.fromisoformat(day).year, year, day)
+        self.assertEqual(len(cal.NSE_HOLIDAYS), len(cal.NSE_HOLIDAYS_2026) + len(cal.NSE_HOLIDAYS_2027))
+
+    def test_2027_holidays(self):
+        for day, name in ((D(2027, 1, 26, 11), "Republic Day"), (D(2027, 3, 26, 11), "Good Friday"),
+                          (D(2027, 4, 14, 11), "Ambedkar")):
+            ok, msg = cal.is_market_open(day)
+            self.assertFalse(ok)
+            self.assertIn(name, msg)
+        self.assertTrue(cal.is_market_open(D(2027, 1, 27, 11))[0])
+        # Thursday 25 March 2027 evening: skips Good Friday and the weekend
+        self.assertEqual(cal.next_market_open(D(2027, 3, 25, 16, 0)), D(2027, 3, 29, 9, 15))
+        # Monday 25 January 2027 evening: skips Republic Day
+        self.assertEqual(cal.next_market_open(D(2027, 1, 25, 16, 0)), D(2027, 1, 27, 9, 15))
+
+    def test_incomplete_holiday_lists_warn(self):
+        self.assertIsNone(cal.holiday_list_warning(D(2026, 12, 3)))
+        self.assertIn("incomplete", cal.holiday_list_warning(D(2027, 1, 4)))
+        self.assertIn("No NSE holiday list for 2028", cal.holiday_list_warning(D(2028, 1, 3)))
 
     def test_next_open(self):
         # before the open on a trading day: today at 09:15
@@ -330,6 +349,13 @@ class Alerts(unittest.TestCase):
             out = run_main(alerts, "clock")
         self.assertIn("CLOSED", out)
         self.assertIn("Next Market Open:   07-Dec-2026 09:15 IST", out)
+        self.assertNotIn("Warning", out)
+
+    def test_clock_warns_when_the_next_open_is_in_an_incomplete_year(self):
+        with mock.patch.object(alerts, "to_ist", return_value=D(2026, 12, 31, 18, 0)):
+            out = run_main(alerts, "clock")
+        self.assertIn("01-Jan-2027 09:15 IST", out)
+        self.assertIn("holiday list for 2027 is incomplete", out)
 
     def test_clock_when_open(self):
         with mock.patch.object(alerts, "to_ist", return_value=D(2026, 12, 3, 10, 0)):
@@ -613,6 +639,25 @@ class Telegram(unittest.TestCase):
         with mock.patch.object(cron, "to_ist", return_value=D(2026, 12, 5, 9, 16)), \
                 mock.patch.object(cron, "fetch_quotes") as fq, redirect_stdout(io.StringIO()):
             cron.run_market_check()
+        fq.assert_not_called()
+
+    def test_runner_never_sends_made_up_prices(self):
+        for quotes in ({}, {"NIFTY": 26100.0, "BANKNIFTY": 59000.0}):
+            out = io.StringIO()
+            with mock.patch.object(cron, "to_ist", return_value=D(2026, 12, 3, 9, 16)), \
+                    mock.patch.object(cron, "fetch_quotes", return_value=quotes), \
+                    mock.patch.object(cron, "send_morning_bell_alert") as bell, redirect_stdout(out):
+                cron.run_market_check()
+            bell.assert_not_called()
+            self.assertIn("Skipping price alerts", out.getvalue())
+            self.assertIn("SENSEX", out.getvalue())
+
+    def test_square_off_reminder_needs_no_quotes(self):
+        with mock.patch.object(cron, "to_ist", return_value=D(2026, 12, 3, 15, 11)), \
+                mock.patch.object(cron, "fetch_quotes", return_value={}) as fq, \
+                mock.patch.object(cron, "send_squareoff_reminder") as sq, redirect_stdout(io.StringIO()):
+            cron.run_market_check()
+        sq.assert_called_once_with()
         fq.assert_not_called()
 
     def test_runner_sends_the_bell_and_the_square_off_reminder(self):

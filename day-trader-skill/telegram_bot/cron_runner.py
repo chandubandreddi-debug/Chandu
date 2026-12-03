@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from market_calendar_indian import to_ist, is_market_open
+from market_calendar_indian import to_ist, is_market_open, holiday_list_warning
 from telegram_bot.notifier import send_morning_bell_alert, send_orb_signal, send_squareoff_reminder, send_telegram_message
 
 try:
@@ -100,24 +100,34 @@ def run_market_check():
     open_status, reason = is_market_open(now_ist)
 
     print(f"[{curr_time} IST] Checking Indian Market. Status: {reason}")
+    warning = holiday_list_warning(now_ist)
+    if warning:
+        print(f"Warning: {warning}")
     if not open_status:
         print("Market is closed. No signals to check.")
         return
 
-    quotes = fetch_quotes()
-    nifty_ltp = quotes.get("NIFTY", 22600.0)
-    bank_ltp = quotes.get("BANKNIFTY", 54200.0)
-    sensex_ltp = quotes.get("SENSEX", 73100.0)
+    # 1. Check 15:10 Square-Off (needs no prices)
+    if "15:10" <= curr_time <= "15:13":
+        send_squareoff_reminder()
+        print("Sent Square-off reminder to Telegram.")
+        return
 
-    # 1. Check Morning Open (09:15 - 09:18 IST)
+    # Everything else quotes prices: never fill in made-up ones.
+    quotes = fetch_quotes()
+    missing = [k for k in INDICES if k not in quotes]
+    if missing:
+        print(f"No live quotes for {', '.join(missing)} (check the Angel One login). "
+              "Skipping price alerts rather than sending stale or made-up prices.")
+        return
+    nifty_ltp = quotes["NIFTY"]
+    bank_ltp = quotes["BANKNIFTY"]
+    sensex_ltp = quotes["SENSEX"]
+
+    # 2. Check Morning Open (09:15 - 09:18 IST)
     if "09:15" <= curr_time <= "09:18":
         send_morning_bell_alert(nifty_ltp, bank_ltp, sensex_ltp)
         print("Sent Morning Bell alert to Telegram.")
-
-    # 2. Check 15:10 Square-Off
-    elif "15:10" <= curr_time <= "15:13":
-        send_squareoff_reminder()
-        print("Sent Square-off reminder to Telegram.")
 
     # 3. Check Breakout Signals during active trading window
     elif "09:30" <= curr_time <= "14:45":

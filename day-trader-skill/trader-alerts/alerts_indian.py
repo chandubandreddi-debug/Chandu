@@ -16,7 +16,7 @@ import urllib.request
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
-from market_calendar_indian import to_ist, is_market_open, next_market_open, SQUARE_OFF_TIME
+from market_calendar_indian import to_ist, is_market_open, next_market_open, holiday_list_warning, SQUARE_OFF_TIME
 
 INDEX_TOKENS = {
     "NIFTY": ("NSE", "99926000", "^NSEI"),
@@ -63,6 +63,11 @@ def print_clock():
     if not status:
         nxt = next_market_open(now_ist)
         print(f"Next Market Open:   {nxt.strftime('%d-%b-%Y %H:%M')} IST")
+    for day in (now_ist, next_market_open(now_ist)):
+        warning = holiday_list_warning(day)
+        if warning:
+            print(f"⚠️ Warning:          {warning}")
+            break
 
 def main():
     parser = argparse.ArgumentParser(description="Indian Market Price Alerts & Clock")
