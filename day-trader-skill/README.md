@@ -144,6 +144,23 @@ python trader-broker/angel_ticket.py --symbol NIFTY24OCT2424500CE --token 999260
 
 ---
 
+## 🔁 Automated ORB Trading on Kite (you approve every order)
+
+`trader-kite/` runs the opening-range breakout on NIFTY weekly options through Zerodha's Kite connector:
+
+- **Entry:** after the first 5-minute close outside the 09:15-09:30 range, buy the ATM call (upside) or put (downside), as an IOC limit order sized to `max_loss_per_trade_inr`.
+- **Exits:** an SL stop once filled; exit at the target, on a close back through the middle of the range, or at the 14:55 square-off.
+- **Approval:** nothing is placed without your approval in Kite. Each order comes as an approval link.
+
+How it runs:
+- `trader-kite/orb_bot.py` decides (offline, tested); `trader-kite/SKILL.md` is the playbook a scheduled Claude run follows to fetch Kite data and request approval.
+- Settings live under `kite_bot` in `config_indian.json`. Set `"mode": "paper"` to see what it would do without proposing orders, or `"enabled": false` to stop it.
+- Kite Connect API orders need a registered static IP (from 1 April 2026), which is why orders go through the Kite connector rather than a GitHub Actions script.
+
+## 📈 TradingView Pine Script
+
+`pine/orb_strategy.pine` is the same strategy as a TradingView strategy for a 5-minute chart of NIFTY 50, NIFTY BANK or SENSEX. Open the Pine Editor, paste the file, then "Add to chart" to backtest. The backtest trades the index itself, so its profit is not option profit.
+
 ## 🤖 Using with AI Assistants
 
 ### With Google Antigravity AI (Free / Default)

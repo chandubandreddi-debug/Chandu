@@ -32,5 +32,35 @@
       "strike_step": 100,
       "opt_exchange": "BFO"
     }
+  },
+  "kite_bot": {
+    "enabled": true,
+    "mode": "approve",
+    "tag": "ORBBOT",
+    "product": "MIS",
+    "underlyings": {
+      "NIFTY": {
+        "spot_id": "NSE:NIFTY 50",
+        "spot_token": 256265,
+        "exchange": "NFO",
+        "strike_step": 50
+      }
+    },
+    "directions": [
+      "CE",
+      "PE"
+    ],
+    "orb_minutes": 15,
+    "entry_end": "14:00",
+    "squareoff": "14:55",
+    "max_signal_age_minutes": 45,
+    "skip_expiry_day": true,
+    "budget_inr": 50000,
+    "stop_pct": 25,
+    "reward_risk": 2,
+    "min_premium": 20,
+    "max_premium": 500,
+    "entry_buffer_pct": 1,
+    "exit_buffer_pct": 2
   }
 }
