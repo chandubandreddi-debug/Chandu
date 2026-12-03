@@ -4,6 +4,7 @@ Checks market calendar, evaluates breakouts on NIFTY & BANK NIFTY,
 and sends instant signals via Telegram.
 """
 
+import argparse
 import datetime
 import json
 import os
@@ -94,12 +95,32 @@ def fetch_quotes():
             print(f"Error fetching quote for {key}: {e}")
     return quotes
 
-def run_market_check():
+TASKS = ("auto", "bell", "breakout", "squareoff")
+
+
+def task_from_clock(curr_time):
+    """The alert a run at this IST time ("HH:MM") is for, when no task is given."""
+    if "09:15" <= curr_time <= "09:18":
+        return "bell"
+    if "15:10" <= curr_time <= "15:13":
+        return "squareoff"
+    if "09:30" <= curr_time <= "14:45":
+        return "breakout"
+    return None
+
+
+def run_market_check(task="auto"):
+    """Run one alert. task names it ("bell", "breakout", "squareoff"); "auto" picks it
+    from the clock, which only works when the run starts within a few minutes of
+    the alert's time. Scheduled runs pass the task, since GitHub can start a
+    scheduled run 5-20 minutes late."""
+    if task not in TASKS:
+        raise ValueError(f"task must be one of {', '.join(TASKS)}, got {task!r}")
     now_ist = to_ist()
     curr_time = now_ist.strftime("%H:%M")
     open_status, reason = is_market_open(now_ist)
 
-    print(f"[{curr_time} IST] Checking Indian Market. Status: {reason}")
+    print(f"[{curr_time} IST] Checking Indian Market ({task}). Status: {reason}")
     warning = holiday_list_warning(now_ist)
     if warning:
         print(f"Warning: {warning}")
@@ -107,9 +128,15 @@ def run_market_check():
         print("Market is closed. No signals to check.")
         return
 
-    # 1. Check 15:10 Square-Off (needs no prices)
-    if "15:10" <= curr_time <= "15:13":
-        send_squareoff_reminder()
+    if task == "auto":
+        task = task_from_clock(curr_time)
+        if task is None:
+            print("No alert is due at this time.")
+            return
+
+    # 1. Square-off reminder (needs no prices)
+    if task == "squareoff":
+        send_squareoff_reminder(now_ist)
         print("Sent Square-off reminder to Telegram.")
         return
 
@@ -124,17 +151,26 @@ def run_market_check():
     bank_ltp = quotes["BANKNIFTY"]
     sensex_ltp = quotes["SENSEX"]
 
-    # 2. Check Morning Open (09:15 - 09:18 IST)
-    if "09:15" <= curr_time <= "09:18":
-        send_morning_bell_alert(nifty_ltp, bank_ltp, sensex_ltp)
+    # 2. Morning bell
+    if task == "bell":
+        send_morning_bell_alert(nifty_ltp, bank_ltp, sensex_ltp, as_of=now_ist)
         print("Sent Morning Bell alert to Telegram.")
 
-    # 3. Check Breakout Signals during active trading window
-    elif "09:30" <= curr_time <= "14:45":
+    # 3. Breakout check
+    elif task == "breakout":
         # Example: Calculate ATM call strike for Nifty
         atm_strike = round(nifty_ltp / 50) * 50
         contract_name = f"NIFTY {atm_strike} CE"
         print(f"Evaluating {contract_name} at spot ₹{nifty_ltp:,.2f}...")
 
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Indian market Telegram alert runner")
+    parser.add_argument("--task", choices=TASKS, default="auto",
+                        help="Alert to run: bell, breakout or squareoff (default auto: pick by the clock)")
+    args = parser.parse_args(argv)
+    run_market_check(args.task)
+
+
 if __name__ == "__main__":
-    run_market_check()
+    main()

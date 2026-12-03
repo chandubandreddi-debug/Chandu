@@ -792,7 +792,7 @@ class Telegram(unittest.TestCase):
                 mock.patch.object(cron, "fetch_quotes", return_value={}) as fq, \
                 mock.patch.object(cron, "send_squareoff_reminder") as sq, redirect_stdout(io.StringIO()):
             cron.run_market_check()
-        sq.assert_called_once_with()
+        sq.assert_called_once_with(D(2026, 12, 3, 15, 11))
         fq.assert_not_called()
 
     def test_runner_sends_the_bell_and_the_square_off_reminder(self):
@@ -805,8 +805,91 @@ class Telegram(unittest.TestCase):
                 cron.run_market_check()
             with mock.patch.object(cron, "to_ist", return_value=D(2026, 12, 3, 11, 0)):
                 cron.run_market_check()
-        bell.assert_called_once_with(1.0, 2.0, 3.0)
-        sq.assert_called_once_with()
+        bell.assert_called_once_with(1.0, 2.0, 3.0, as_of=D(2026, 12, 3, 9, 16))
+        sq.assert_called_once_with(D(2026, 12, 3, 15, 11))
+
+    def runs(self, now, task):
+        out = io.StringIO()
+        with mock.patch.object(cron, "to_ist", return_value=now), \
+                mock.patch.object(cron, "fetch_quotes", return_value={"NIFTY": 1.0, "BANKNIFTY": 2.0, "SENSEX": 3.0}), \
+                mock.patch.object(cron, "send_morning_bell_alert") as bell, \
+                mock.patch.object(cron, "send_squareoff_reminder") as sq, redirect_stdout(out):
+            cron.run_market_check(task)
+        return bell, sq, out.getvalue()
+
+    def test_a_late_scheduled_run_still_sends_its_alert(self):
+        # the 09:15 bell run started 22 minutes late
+        bell, sq, _ = self.runs(D(2026, 12, 3, 9, 37), "bell")
+        bell.assert_called_once_with(1.0, 2.0, 3.0, as_of=D(2026, 12, 3, 9, 37))
+        sq.assert_not_called()
+        # the 14:55 square-off run started 18 minutes late
+        bell, sq, _ = self.runs(D(2026, 12, 3, 15, 13), "squareoff")
+        sq.assert_called_once_with(D(2026, 12, 3, 15, 13))
+        bell.assert_not_called()
+
+    def test_by_the_clock_a_late_run_sends_nothing(self):
+        bell, sq, out = self.runs(D(2026, 12, 3, 15, 20), "auto")
+        bell.assert_not_called()
+        sq.assert_not_called()
+        self.assertIn("No alert is due", out)
+
+    def test_a_breakout_run_sends_no_bell(self):
+        bell, sq, out = self.runs(D(2026, 12, 3, 9, 16), "breakout")
+        bell.assert_not_called()
+        sq.assert_not_called()
+        self.assertIn("Evaluating NIFTY", out)
+
+    def test_a_named_task_still_respects_the_market_hours(self):
+        bell, sq, out = self.runs(D(2026, 12, 3, 15, 31), "squareoff")
+        sq.assert_not_called()
+        self.assertIn("Market is closed", out)
+
+    def test_task_from_clock(self):
+        for hhmm, want in (("09:15", "bell"), ("09:18", "bell"), ("09:19", None), ("09:30", "breakout"),
+                           ("14:45", "breakout"), ("15:10", "squareoff"), ("15:14", None)):
+            self.assertEqual(cron.task_from_clock(hhmm), want, hhmm)
+        with self.assertRaises(ValueError):
+            cron.run_market_check("lunch")
+
+    def test_cli_task(self):
+        with mock.patch.object(cron, "run_market_check") as run:
+            cron.main(["--task", "squareoff"])
+            cron.main([])
+        self.assertEqual([c.args for c in run.call_args_list], [("squareoff",), ("auto",)])
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            cron.main(["--task", "lunch"])
+
+    def test_messages_say_the_real_time(self):
+        os.environ.update(TELEGRAM_BOT_TOKEN="T", TELEGRAM_CHAT_ID="1")
+        def text(send, *a, **kw):
+            with serve('{"ok": true}') as uo:
+                send(*a, **kw)
+            return urllib.parse.parse_qs(uo.call_args[0][0].data.decode())["text"][0]
+        self.assertIn("prices at 09:37 IST", text(notifier.send_morning_bell_alert, 1, 2, 3, as_of=D(2026, 12, 3, 9, 37)))
+        msg = text(notifier.send_squareoff_reminder, D(2026, 12, 3, 14, 58))
+        self.assertIn("REMINDER (14:58 IST)", msg)
+        self.assertIn("Square off by 15:15 IST: 17 min left.", msg)
+        self.assertIn("Market closes in 32 minutes", msg)
+        msg = text(notifier.send_squareoff_reminder, D(2026, 12, 3, 15, 14, 30))
+        self.assertIn("1 min left", msg)  # rounded up, not "past the square-off"
+        msg = text(notifier.send_squareoff_reminder, D(2026, 12, 3, 15, 20))
+        self.assertIn("past the 15:15 IST square-off", msg)
+        self.assertIn("Market closes in 10 minutes", msg)
+
+    def test_the_workflow_maps_each_schedule_to_its_alert(self):
+        import re
+        path = os.path.join(ROOT, "..", ".github", "workflows", "trader_cron.yml")
+        if not os.path.exists(path):
+            self.skipTest("workflow lives outside this checkout")
+        with open(path, encoding="utf-8") as fh:
+            wf = fh.read()
+        crons = set(re.findall(r"- cron: '([^']+)'", wf))
+        mapped = dict((c, task) for c, task in re.findall(r"github\.event\.schedule == '([^']+)' && '(\w+)'", wf))
+        self.assertEqual(mapped, {"45 3 * * 1-5": "bell", "25 9 * * 1-5": "squareoff"})
+        self.assertTrue(set(mapped) <= crons, "every mapped schedule must be a real cron entry")
+        self.assertIn('--task "$ALERT_TASK"', wf)
+        for task in mapped.values():
+            self.assertIn(task, cron.TASKS)
 
     def test_no_login_without_credentials(self):
         with mock.patch.object(cron.os.path, "exists", return_value=False):

@@ -9,10 +9,14 @@ Sends structured, beautifully formatted Telegram notifications:
 """
 
 import json
+import math
 import os
 import sys
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from market_calendar_indian import to_ist
 
 def load_telegram_config():
     """Loads bot token and chat ID from environment variables or settings.json"""
@@ -54,10 +58,12 @@ def send_telegram_message(text, parse_mode="HTML"):
         sys.stderr.write(f"Failed to send Telegram message: {e}\n")
         return False
 
-def send_morning_bell_alert(nifty_spot, banknifty_spot, sensex_spot, fii_summary=""):
-    """Dispatches 09:15 IST Morning Market Bell"""
+def send_morning_bell_alert(nifty_spot, banknifty_spot, sensex_spot, fii_summary="", as_of=None):
+    """Dispatches the Morning Market Bell. as_of (IST datetime) is when the prices
+    were read; a run that starts late says so instead of claiming 09:15."""
+    stamp = as_of.strftime("%H:%M") if as_of is not None else "09:15"
     msg = (
-        "🔔 <b>INDIAN MARKET OPEN (09:15 IST)</b>\n"
+        f"🔔 <b>INDIAN MARKET OPEN (prices at {stamp} IST)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         f"📈 <b>NIFTY 50:</b> ₹{nifty_spot:,.2f}\n"
         f"📈 <b>BANK NIFTY:</b> ₹{banknifty_spot:,.2f}\n"
@@ -91,12 +97,25 @@ def send_orb_signal(index_name, spot_price, range_high, range_low, strike_opt, p
     )
     return send_telegram_message(msg)
 
-def send_squareoff_reminder():
-    """Dispatches 15:10 IST Auto Square-Off Reminder"""
+def minutes_until(now_ist, hh, mm):
+    """Minutes from now_ist to hh:mm the same day, rounded up (0 once past)."""
+    target = now_ist.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    return max(0, math.ceil((target - now_ist).total_seconds() / 60))
+
+
+def send_squareoff_reminder(now_ist=None):
+    """Dispatches the Intraday Auto Square-Off Reminder, timed from now_ist (IST)."""
+    if now_ist is None:
+        now_ist = to_ist()
+    to_squareoff = minutes_until(now_ist, 15, 15)
+    to_close = minutes_until(now_ist, 15, 30)
+    squareoff_line = (f"Square off by 15:15 IST: {to_squareoff} min left.\n" if to_squareoff
+                      else "⚠️ It is past the 15:15 IST square-off: close positions now.\n")
     msg = (
-        "⏰ <b>INTRADAY SQUARE-OFF REMINDER (15:10 IST)</b>\n"
+        f"⏰ <b>INTRADAY SQUARE-OFF REMINDER ({now_ist.strftime('%H:%M')} IST)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "Market closes in 20 minutes (15:30 IST).\n"
+        f"{squareoff_line}"
+        f"Market closes in {to_close} minutes (15:30 IST).\n"
         "Please ensure all intraday MIS/Option positions are closed to avoid auto-square-off penalty charges from the broker."
     )
     return send_telegram_message(msg)
