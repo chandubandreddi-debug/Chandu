@@ -16,9 +16,17 @@ on:
 
   workflow_dispatch: # Allows manual trigger from GitHub anytime
 
+# The job only reads the code; it needs no write access to the repository.
+permissions:
+  contents: read
+
 jobs:
   trade-signals:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        # The project lives in a subfolder of this repository.
+        working-directory: day-trader-skill
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -31,7 +39,7 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install smartapi-python pyotp requests pandas logzero websocket-client
+          pip install -r requirements.txt logzero websocket-client
 
       - name: Run Market Signal Check & Send Telegram Alert
         env:
