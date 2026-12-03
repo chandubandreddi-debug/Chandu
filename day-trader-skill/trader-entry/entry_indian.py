@@ -12,6 +12,7 @@ import datetime
 import json
 import os
 import sys
+import urllib.request
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -30,7 +31,7 @@ def fetch_5m_bars(symbol):
             for t, o, h, l, c, v in zip(timestamps, quotes.get("open", []), quotes.get("high", []),
                                        quotes.get("low", []), quotes.get("close", []), quotes.get("volume", [])):
                 if None not in (o, h, l, c):
-                    dt = datetime.datetime.utcfromtimestamp(t) + datetime.timedelta(hours=5, minutes=30)
+                    dt = datetime.datetime.fromtimestamp(t, datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)
                     bars.append({
                         "time": dt.strftime("%H:%M"),
                         "open": o, "high": h, "low": l, "close": c, "volume": v or 0

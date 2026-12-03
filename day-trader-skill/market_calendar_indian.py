@@ -39,7 +39,7 @@ NSE_HOLIDAYS_2026 = {
 def to_ist(utc_dt=None):
     """Converts UTC datetime to Indian Standard Time (IST)"""
     if utc_dt is None:
-        utc_dt = datetime.datetime.utcnow()
+        utc_dt = datetime.datetime.now(datetime.timezone.utc)
     naive = utc_dt.replace(tzinfo=None) if hasattr(utc_dt, "replace") else utc_dt
     return naive + datetime.timedelta(minutes=IST_OFFSET_MINUTES)
 
