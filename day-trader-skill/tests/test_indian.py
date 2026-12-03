@@ -295,7 +295,7 @@ class Ticket(unittest.TestCase):
     def test_limit_order_keeps_its_price(self):
         p = ticket.create_order_payload("SENSEX26DEC80000PE", "1", "SELL", 3, order_type="limit", price=210.5,
                                         exchange="BFO", product="carryforward")
-        self.assertEqual((p["ordertype"], p["price"], p["quantity"]), ("LIMIT", "210.5", "60"))
+        self.assertEqual((p["ordertype"], p["price"], p["quantity"]), ("LIMIT", "210.50", "60"))
         self.assertEqual((p["exchange"], p["producttype"]), ("BFO", "CARRYFORWARD"))
 
     def test_market_order_ignores_a_price(self):
@@ -310,7 +310,35 @@ class Ticket(unittest.TestCase):
     def test_cli_prints_valid_json(self):
         out = run_main(ticket, "--symbol", "NIFTY26DEC24500CE", "--lots", "2", "--limit-price", "120")
         payload = json.loads(out[out.index("{"):])
-        self.assertEqual((payload["quantity"], payload["ordertype"], payload["price"]), ("130", "LIMIT", "120.0"))
+        self.assertEqual((payload["quantity"], payload["ordertype"], payload["price"]), ("130", "LIMIT", "120.00"))
+
+    def test_limit_prices_snap_to_the_tick_in_the_traders_favour(self):
+        def price(side, p, **kw):
+            return ticket.create_order_payload("NIFTY26DEC24500CE", "1", side, 1, order_type="LIMIT", price=p, **kw)["price"]
+        self.assertEqual(price("BUY", 120.07), "120.05")   # never pay more than asked
+        self.assertEqual(price("SELL", 120.01), "120.05")  # never sell for less
+        self.assertEqual(price("BUY", 120.05), "120.05")   # on the tick: unchanged
+        self.assertEqual(price("SELL", 0.3), "0.30")
+        self.assertEqual(price("BUY", 120.07, tick=0.01), "120.07")
+        with self.assertRaisesRegex(ValueError, "at least one tick"):
+            price("BUY", 0.04)
+
+    def test_round_to_tick(self):
+        for mod in (ticket, exitp):
+            self.assertEqual(mod.round_to_tick(26040.175, direction="down"), 26040.15)
+            self.assertEqual(mod.round_to_tick(26040.175, direction="up"), 26040.2)
+            self.assertEqual(mod.round_to_tick(26040.174), 26040.15)
+            self.assertEqual(mod.round_to_tick(26040.175), 26040.2)
+            self.assertEqual(mod.round_to_tick(0.15, direction="down"), 0.15)  # no float drift to 0.1
+            with self.assertRaises(ValueError):
+                mod.round_to_tick(1, tick=0)
+
+    def test_cli_refuses_a_sub_tick_limit(self):
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as cm, redirect_stderr(err):
+            run_main(ticket, "--limit-price", "0.04")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("at least one tick", err.getvalue())
 
 
 # --------------------------------------------------------------------------- alerts
@@ -448,6 +476,28 @@ class Exit(unittest.TestCase):
     def test_short_default_stop_is_above_the_entry(self):
         p = exitp.plan_exit("NIFTY", 20000, side="SHORT")
         self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (20100.0, 100.0, 19850.0))
+
+    def test_prices_land_on_the_tick(self):
+        # midpoint 26040.175: a long stop goes down to 26040.15, a short stop up to 26040.20
+        p = exitp.plan_exit("NIFTY", 26100.3, or_high=26080.15, or_low=26000.2, risk_reward=2)
+        self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (26040.15, 60.15, 26220.6))
+        p = exitp.plan_exit("NIFTY", 25980.3, or_high=26080.15, or_low=26000.2, risk_reward=2, side="short")
+        self.assertEqual((p["stop_loss"], p["risk_per_share"], p["target"]), (26040.2, 59.9, 25860.5))
+        for side, entry_ in (("long", 123.45), ("short", 123.45), ("long", 26111.11), ("short", 999.99)):
+            for rr in (1, 1.5, 2, 3.3):
+                p = exitp.plan_exit("X", entry_, risk_reward=rr, side=side)
+                for key in ("stop_loss", "target"):
+                    self.assertAlmostEqual(p[key] / 0.05, round(p[key] / 0.05), places=6, msg=(side, entry_, rr, key))
+
+    def test_target_rounds_toward_the_entry(self):
+        # long: 100 + 0.5 x 1.3 = 100.65 exactly; 100 + 0.5 x 1.33 = 100.665 -> 100.65, not 100.70
+        self.assertEqual(exitp.plan_exit("X", 100, risk_reward=1.33)["target"], 100.65)
+        # short: 100 - 0.5 x 1.33 = 99.335 -> 99.35, not 99.30
+        self.assertEqual(exitp.plan_exit("X", 100, risk_reward=1.33, side="short")["target"], 99.35)
+
+    def test_a_custom_tick(self):
+        p = exitp.plan_exit("RELIANCE", 1234.56, tick=0.01)
+        self.assertEqual(p["stop_loss"], 1228.38)  # 1234.56 x 0.995 = 1228.3872, down to the paisa
 
     def test_a_stop_on_the_wrong_side_is_refused(self):
         # long entry inside the range: the midpoint is above the entry
