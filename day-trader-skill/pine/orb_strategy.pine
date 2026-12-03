@@ -43,7 +43,7 @@ if not timeframe.isintraday or timeframe.in_seconds() != 300
 
 // ---------------------------------------------------------------- opening range
 inRange  = not na(time(timeframe.period, rangeSess, TZ))
-newDay   = ta.change(time("D", "", TZ)) != 0
+newDay   = timeframe.change("D")
 
 var float orHigh = na
 var float orLow  = na
