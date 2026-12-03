@@ -1,0 +1,50 @@
+# Scheduling the Kite ORB bot
+
+The bot runs as three scheduled Claude routines on weekdays. Create them on the
+claude.ai routines page, so that you can attach your **Kite** connector (a routine
+without it cannot read data or request approvals). For each routine:
+
+- **Repository:** `chandubandreddi-debug/Chandu`
+- **Connector:** Kite
+- **Notifications:** push on (each approval link arrives as a phone notification)
+- **Prompt:** the text below, with the last line set as shown for that routine
+
+| Routine | Schedule (IST, Monday to Friday) | Cron (`CRON_TZ=Asia/Kolkata`) | Last line of the prompt |
+| --- | --- | --- | --- |
+| Kite ORB bot: entry and manage (:36) | 09:36, 10:36, 11:36, 12:36, 13:36 | `36 9-13 * * 1-5` | `Pass: entry and manage.` |
+| Kite ORB bot: entry and manage (:06) | 10:06, 11:06, 12:06, 13:06, 14:06 | `6 10-14 * * 1-5` | `Pass: entry and manage.` |
+| Kite ORB bot: square-off | 14:56 | `56 14 * * 1-5` | `Pass: square-off only. Run the manage step; skip the entry step.` |
+
+Together the first two check about every 30 minutes. Runs after 14:00 only
+manage positions, since `kite_bot.entry_end` stops new entries. On weekends and
+NSE holidays the bot reports that the market is closed and does nothing.
+
+## Prompt
+
+```text
+Run one pass of the Kite ORB bot for the account holder, who asked for this automation and approves every order in Kite.
+
+Repository: chandubandreddi-debug/Chandu. The bot lives in day-trader-skill/trader-kite/. If that folder is missing on the checked-out branch, run `git fetch origin claude/day-trader-skill-setup-7r68hg && git checkout FETCH_HEAD` and use that.
+
+Follow day-trader-skill/trader-kite/SKILL.md exactly, using the Kite connector: check the session, gather the state, run `manage` first, then `signal` / `order` if entries are still allowed. Hard rules:
+- Only make the Kite order calls that orb_bot.py printed in this run, copied field for field. Never invent, resize or re-price an order.
+- Every orders call uses approval_method "browser". Never open or approve the approval link, never enable future-order permission, never repeat an order call that returned approval_required.
+- If anything is unexpected (an error, an expired Kite session, an instrument not found, a position the bot did not open), stop and report it. If the Kite connector's tools are not available in this session, stop and report that.
+- Write state files to a scratch directory only. Do not commit, push or change any file in the repository.
+
+End with the short report from SKILL.md: approval links first (one line of why, then the link), then what was done, then the reasons for no action. This task already runs on a schedule; do not create, change or offer scheduled tasks.
+Pass: entry and manage.
+```
+
+## Pausing and stopping
+
+- Pause the routines on the routines page, or
+- set `"enabled": false` under `kite_bot` in `config_indian.json` (the bot then does nothing), or
+- set `"mode": "paper"` to keep the reports but propose no orders.
+
+Disabling the bot does not close an open position: square it off in Kite yourself.
+
+## Daily Kite login
+
+Kite sessions end every morning at 06:00 IST. If a run reports that the Kite
+session has expired, sign in to the Kite connector again before 09:30.

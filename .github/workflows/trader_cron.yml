@@ -1,0 +1,69 @@
+name: Automated Indian Market Day Trader Signals
+
+on:
+  schedule:
+    # Runs Monday to Friday. GitHub can start a scheduled run 5-20 minutes late,
+    # so each run is told which alert it is for (see ALERT_TASK below) instead of
+    # the bot guessing from the clock. Keep the cron strings in step with the
+    # mapping in ALERT_TASK.
+    # 03:45 UTC = 09:15 AM IST (Morning Market Bell)
+    - cron: '45 3 * * 1-5'
+    # 04:00 UTC = 09:30 AM IST (15m Opening Range Breakout Check)
+    - cron: '0 4 * * 1-5'
+    # 04:30 UTC = 10:00 AM IST (Mid-Morning Momentum Check)
+    - cron: '30 4 * * 1-5'
+    # 07:30 UTC = 01:00 PM IST (European Open / Afternoon Session)
+    - cron: '30 7 * * 1-5'
+    # 09:25 UTC = 02:55 PM IST (Intraday Square-off Reminder: early, so a late
+    # start still lands before the 15:15 IST square-off)
+    - cron: '25 9 * * 1-5'
+
+  workflow_dispatch: # Allows manual trigger from GitHub anytime
+    inputs:
+      task:
+        description: "Alert to run (auto picks it from the clock)"
+        type: choice
+        options: [auto, bell, breakout, squareoff]
+        default: auto
+
+# The job only reads the code; it needs no write access to the repository.
+permissions:
+  contents: read
+
+jobs:
+  trade-signals:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # The project lives in a subfolder of this repository.
+        working-directory: day-trader-skill
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt logzero websocket-client
+
+      - name: Run Market Signal Check & Send Telegram Alert
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Which alert this run is for, from the schedule that started it.
+          ALERT_TASK: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.task
+            || github.event.schedule == '45 3 * * 1-5' && 'bell'
+            || github.event.schedule == '25 9 * * 1-5' && 'squareoff'
+            || 'breakout' }}
+        run: |
+          python telegram_bot/cron_runner.py --task "$ALERT_TASK"
