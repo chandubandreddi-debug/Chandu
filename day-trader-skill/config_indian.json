@@ -1,0 +1,87 @@
+{
+  "market": "INDIA",
+  "timezone": "Asia/Kolkata",
+  "market_open": "09:15",
+  "market_close": "15:30",
+  "auto_square_off": "15:15",
+  "currency": "INR",
+  "currency_symbol": "₹",
+  "budget_inr": 50000,
+  "max_loss_per_trade_inr": 2000,
+  "max_daily_loss_inr": 5000,
+  "max_trades_per_day": 3,
+  "indices": {
+    "NIFTY": {
+      "exchange": "NSE",
+      "index_token": "99926000",
+      "lot_size": 65,
+      "strike_step": 50,
+      "opt_exchange": "NFO"
+    },
+    "BANKNIFTY": {
+      "exchange": "NSE",
+      "index_token": "99926009",
+      "lot_size": 30,
+      "strike_step": 100,
+      "opt_exchange": "NFO"
+    },
+    "SENSEX": {
+      "exchange": "BSE",
+      "index_token": "99919000",
+      "lot_size": 20,
+      "strike_step": 100,
+      "opt_exchange": "BFO"
+    }
+  },
+  "kite_bot": {
+    "enabled": true,
+    "mode": "approve",
+    "tag": "ORBBOT",
+    "product": "MIS",
+    "underlyings": {
+      "NIFTY": {
+        "spot_id": "NSE:NIFTY 50",
+        "spot_token": 256265,
+        "exchange": "NFO",
+        "strike_step": 50
+      }
+    },
+    "directions": [
+      "CE",
+      "PE"
+    ],
+    "orb_minutes": 15,
+    "entry_end": "14:00",
+    "squareoff": "14:55",
+    "max_signal_age_minutes": 45,
+    "skip_expiry_day": true,
+    "budget_inr": 50000,
+    "stop_pct": 25,
+    "reward_risk": 2,
+    "min_premium": 20,
+    "max_premium": 500,
+    "entry_buffer_pct": 1,
+    "exit_buffer_pct": 2
+  },
+  "smc_bot": {
+    "enabled": true,
+    "mode": "approve",
+    "tag": "SMCBOT",
+    "htf_minutes": 60,
+    "use_prev_day": true,
+    "poi_window": 24,
+    "swing_len": 3,
+    "sweep_window": 12,
+    "disp_atr_mult": 1.2,
+    "disp_body_pct": 60,
+    "require_mss": true,
+    "entry_at": "edge",
+    "entry_window": 10,
+    "index_reward_risk": 2,
+    "stop_buffer_points": 0.5,
+    "session_start": "09:20",
+    "entry_end": "14:30",
+    "squareoff": "14:55",
+    "max_signal_age_minutes": 12
+  }
+}
