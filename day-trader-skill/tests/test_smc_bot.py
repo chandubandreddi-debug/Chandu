@@ -35,6 +35,7 @@ DAY = "2026-12-03"
 
 def cfg(**over):
     c = smc.load_config(os.path.join(ROOT, "config_indian.json"))
+    c["mode"] = "approve"   # the tests check the orders it would propose
     c.update(over)
     return c
 
@@ -75,7 +76,8 @@ class Config(unittest.TestCase):
         with open(os.path.join(ROOT, "config_indian.json")) as fh:
             shipped = json.load(fh)["smc_bot"]
         self.assertEqual(set(shipped), set(smc.SMC_DEFAULTS))
-        self.assertEqual(shipped["mode"], "approve")
+        # paper until it shows an edge: 1 win in 6 fills on NIFTY, Sep - Dec 2026
+        self.assertEqual(shipped["mode"], "paper")
 
     def test_inherits_sizing_and_underlyings_from_the_orb_bot(self):
         c = cfg()
@@ -227,6 +229,13 @@ class Signal(unittest.TestCase):
 
 
 class OrderAndManage(unittest.TestCase):
+    def test_paper_mode_proposes_nothing(self):
+        sig = smc.signal(state(), cfg())
+        r = smc.order({"signal": sig, "quote": {"last_price": 80, "lot_size": 65, "tick_size": 0.05}},
+                      cfg(mode="paper"))
+        self.assertEqual(r["action"], "paper")
+        self.assertNotIn("call", r)
+
     def test_order_is_tagged_and_explained(self):
         sig = smc.signal(state(), cfg())
         r = smc.order({"signal": sig, "quote": {"last_price": 80, "lot_size": 65, "tick_size": 0.05}}, cfg())

@@ -295,6 +295,18 @@ class Manage(unittest.TestCase):
         self.assertEqual((a["call"]["mode"], a["call"]["order_type"], a["call"]["transaction_type"]),
                          ("place", "LIMIT", "SELL"))
 
+    def test_already_below_the_stop_sells_now_instead_of_placing_an_unfillable_stop(self):
+        r = self.mng(ltp=70.0)   # stop 83.3: an SL sell with a limit of 81.65 would never fill
+        self.assertEqual([a["kind"] for a in r["actions"]], ["exit"])
+        call = r["actions"][0]["call"]
+        self.assertEqual((call["order_type"], call["price"]), ("LIMIT", 68.6))
+        self.assertIn("at or below the stop ₹83.3", r["actions"][0]["why"])
+
+    def test_a_stop_order_the_price_fell_through_is_turned_into_a_market_limit(self):
+        r = self.mng(ltp=70.0, orders=[entry_order(), self.stop(status="OPEN")])
+        self.assertEqual(r["actions"][0]["call"]["mode"], "modify")
+        self.assertEqual(r["actions"][0]["call"]["price"], 68.6)
+
     def test_square_off(self):
         r = self.mng(now="14:55", orders=[entry_order(), self.stop()])
         self.assertIn("square-off", r["actions"][0]["why"])

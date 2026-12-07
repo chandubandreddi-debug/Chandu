@@ -382,6 +382,10 @@ def manage(state, cfg, invalidate=None):
             reason = f"square-off time {cfg['squareoff']}"
         elif ltp and ltp >= target:
             reason = f"target ₹{target} reached (last ₹{ltp})"
+        elif ltp and ltp <= stop:
+            # a new SL order would trigger at once with its limit above the market, and a working one
+            # that the price has fallen through is stuck there: sell at the market instead
+            reason = f"price ₹{ltp} is at or below the stop ₹{stop}"
         else:
             reason = invalidate(state, cfg, sym, now)
 

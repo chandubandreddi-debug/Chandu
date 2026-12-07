@@ -65,7 +65,7 @@
   },
   "smc_bot": {
     "enabled": true,
-    "mode": "approve",
+    "mode": "paper",
     "tag": "SMCBOT",
     "htf_minutes": 60,
     "use_prev_day": true,

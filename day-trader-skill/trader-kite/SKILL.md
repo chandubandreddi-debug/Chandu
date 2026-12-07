@@ -43,9 +43,10 @@ scratch directory, never into the repository.
 The routine's prompt ends with the pass to run:
 
 - `Pass: entry and manage.` Both bots: steps 1 to 5.
-- `Pass: SMC only.` The SMC bot alone, every 10 minutes between the full runs: steps 1
-  to 5, but run only `smc_bot.py` in steps 3 and 4 (no `orb_bot.py` at all). Skip
-  step 4 after `smc_bot.entry_end`.
+- `Pass: SMC only.` Every 10 minutes between the full runs: steps 1 to 5, with
+  BOTH bots' `manage` in step 3 (so a filled entry gets its stop order within about
+  10 minutes, whichever bot opened it), but only `smc_bot.py` in step 4. Skip step 4
+  after `smc_bot.entry_end`.
 - `Pass: square-off only.` Both bots' step 3 only; no entries.
 
 ## 1. Check the session
@@ -92,6 +93,10 @@ orders, fetch a fresh price (`market`, `mode: "quote"`, `instruments:
 
 `spots` lets the SMC bot exit as soon as the index is past the setup's stop or
 target, without waiting for the 5-minute bar to close.
+
+A position with no stop order yet gets one here: this is why every pass, not only the
+full runs, runs both bots' `manage`. An entry placed in this run is managed by the
+next run, 10 minutes later at most.
 
 For each entry in `actions` of each, in order (the ORB bot's first), make its `call` with the `orders` tool, adding
 `approval_method: "browser"`. Exits come before anything else.
