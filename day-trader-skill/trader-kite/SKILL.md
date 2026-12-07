@@ -38,6 +38,16 @@ and an order is real money only once the account holder says yes in Kite.
 Run everything from the `day-trader-skill/` folder. Write state files to a
 scratch directory, never into the repository.
 
+## Passes
+
+The routine's prompt ends with the pass to run:
+
+- `Pass: entry and manage.` Both bots: steps 1 to 5.
+- `Pass: SMC only.` The SMC bot alone, every 10 minutes between the full runs: steps 1
+  to 5, but run only `smc_bot.py` in steps 3 and 4 (no `orb_bot.py` at all). Skip
+  step 4 after `smc_bot.entry_end`.
+- `Pass: square-off only.` Both bots' step 3 only; no entries.
+
 ## 1. Check the session
 
 Call `session` with `mode: "status"`. If it is not authenticated or the Kite
@@ -68,7 +78,7 @@ Write `manage.json`:
 
 ```json
 {"now": NOW, "orders": <orders result>, "positions": <positions result>,
- "candles": {"NIFTY": <candles result>},
+ "candles": {"NIFTY": <candles result>}, "spots": {"NIFTY": <spot last price>},
  "quotes": {"<tradingsymbol>": <last price>}, "ticks": {"<tradingsymbol>": <tick size>}}
 ```
 
@@ -79,6 +89,9 @@ orders, fetch a fresh price (`market`, `mode: "quote"`, `instruments:
 
     python3 trader-kite/orb_bot.py manage --state manage.json
     python3 trader-kite/smc_bot.py manage --state manage.json
+
+`spots` lets the SMC bot exit as soon as the index is past the setup's stop or
+target, without waiting for the 5-minute bar to close.
 
 For each entry in `actions` of each, in order (the ORB bot's first), make its `call` with the `orders` tool, adding
 `approval_method: "browser"`. Exits come before anything else.
@@ -104,6 +117,11 @@ again if the ORB bot just placed an order. Its entries are allowed until
 `smc_bot.entry_end` (14:30), so run it even when the ORB step was skipped:
 
     python3 trader-kite/smc_bot.py signal --state signal.json
+
+The SMC bot refuses an entry when `spot_ltp` is already at or past the setup's stop
+or target, so always fill `spot_ltp` with a price fetched in this run. It acts only on
+a fill up to `smc_bot.max_signal_age_minutes` (12) old, which assumes the 10-minute
+schedule in SCHEDULE.md.
 
 `smc_bot.py scan` lists every setup the rules found, step by step, to compare with
 the TradingView strategy. If it is `lookup`:

@@ -1,6 +1,8 @@
 # Scheduling the Kite ORB + SMC bot
 
-One run drives both bots (the opening-range breakout and the SMC 5-step setup). They run as three scheduled Claude routines on weekdays. Create them on the
+The bots run as scheduled Claude routines on weekdays: full runs of both bots (the
+opening-range breakout and the SMC 5-step setup) every 30 minutes, SMC-only runs in
+between so the SMC bot checks every 10 minutes, and a square-off run. Create them on the
 claude.ai routines page, so that you can attach your **Kite** connector (a routine
 without it cannot read data or request approvals). For each routine:
 
@@ -13,12 +15,27 @@ without it cannot read data or request approvals). For each routine:
 | --- | --- | --- | --- |
 | Kite bots: entry and manage (:36) | 09:36, 10:36, 11:36, 12:36, 13:36, 14:36 | `36 9-14 * * 1-5` | `Pass: entry and manage.` |
 | Kite bots: entry and manage (:06) | 10:06, 11:06, 12:06, 13:06, 14:06 | `6 10-14 * * 1-5` | `Pass: entry and manage.` |
+| Kite SMC bot (:16, :26, :46) | 09:16 to 14:46, at :16, :26 and :46 | `16,26,46 9-14 * * 1-5` | `Pass: SMC only.` |
+| Kite SMC bot (:56) | 09:56, 10:56, 11:56, 12:56, 13:56 | `56 9-13 * * 1-5` | `Pass: SMC only.` |
 | Kite bots: square-off | 14:56 | `56 14 * * 1-5` | `Pass: square-off only. Run the manage step; skip the entry step.` |
 
-Together the first two check about every 30 minutes. The SMC bot takes entries
-until 14:30 (`smc_bot.entry_end`) and acts on a fill up to 35 minutes old, so the
-14:36 run catches the last ones; the ORB bot stops new entries at 14:00
-(`kite_bot.entry_end`). Runs after that only manage positions. On weekends and
+The two full runs check both bots every 30 minutes (ORB entries stop at 14:00). With the
+SMC runs, the SMC bot checks at :06, :16, :26, :36, :46 and :56: an entry is proposed
+at most about 10 minutes after the index fills the gap, and it acts only on a fill
+up to 12 minutes old (`smc_bot.max_signal_age_minutes`), so a setup that has already
+run away is not chased. Its entries stop at 14:30 (`smc_bot.entry_end`); later runs
+only manage. The :56 SMC routine stops at 13:56 so it never runs next to the 14:56
+square-off.
+
+If the routines page refuses a cron with several minutes (some accounts allow at
+most one run an hour per routine), make one routine per minute instead:
+`16 9-14 * * 1-5`, `26 9-14 * * 1-5` and `46 9-14 * * 1-5`, each with
+`Pass: SMC only.` Without the SMC routines the SMC bot sees a fill only when a full
+run happens within 12 minutes of it; raise `smc_bot.max_signal_age_minutes` to 35
+if you keep the 30-minute schedule alone.
+
+Approve only the newest approval link for a position. An older link from a previous
+run may no longer match it. On weekends and
 NSE holidays the bot reports that the market is closed and does nothing.
 
 ## Prompt

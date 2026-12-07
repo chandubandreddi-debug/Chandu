@@ -69,7 +69,7 @@ SMC_DEFAULTS = {
     "session_start": "09:20",
     "entry_end": "14:30",
     "squareoff": "14:55",
-    "max_signal_age_minutes": 35,
+    "max_signal_age_minutes": 12,   # runs every 10 minutes (SCHEDULE.md): act only on a fresh fill
 }
 
 
@@ -395,11 +395,26 @@ def signal(state, cfg):
         return none(f"filled at {su['fill_bar'][11:]}, {age:.0f} min ago "
                     f"(limit {cfg['max_signal_age_minutes']})", **info)
     last = completed(candles, now)[-1]
+    # the bar still forming may already have broken the setup: check the index's price right now
+    spot = float(state.get("spot_ltp") or last["close"])
+    beyond = past_levels(su, spot)
+    if beyond:
+        return none(f"the {su['side']} setup filled at {su['fill_bar'][11:]}, but NIFTY is now {spot:,.2f}, "
+                    f"{beyond}", spot=spot, **info)
     info["why"] = (f"{underlying} SMC {'long' if su['side'] == 'CE' else 'short'}: POI {su['poi_bar'][11:]}, "
                    f"sweep {su['sweep']:,.2f} at {su['sweep_bar'][11:]}, displacement {su['displacement_bar'][11:]}, "
                    f"gap {su['fvg_bottom']:,.2f} - {su['fvg_top']:,.2f} filled at {su['fill_bar'][11:]}")
-    return orb_bot.lookup(state, underlying, spec, su["side"], float(state.get("spot_ltp") or last["close"]),
-                          now, cfg, info, warning)
+    return orb_bot.lookup(state, underlying, spec, su["side"], spot, now, cfg, info, warning)
+
+
+def past_levels(su, price):
+    """Why `price` is already at or beyond the setup's index stop or target, or None."""
+    long_ = su["side"] == "CE"
+    if (price <= su["stop"]) if long_ else (price >= su["stop"]):
+        return f"at or past the setup's stop {su['stop']:,.2f}"
+    if (price >= su["target"]) if long_ else (price <= su["target"]):
+        return f"at or past the setup's target {su['target']:,.2f}"
+    return None
 
 
 def order(state, cfg):
@@ -425,6 +440,11 @@ def invalidated(state, cfg, sym, now):
             return f"{underlying} hit the setup's stop {su['stop']:,.2f} at {su['exit_bar'][11:]}"
         if su["result"] == "target":
             return f"{underlying} reached the setup's target {su['target']:,.2f} at {su['exit_bar'][11:]}"
+        spot = (state.get("spots") or {}).get(underlying)
+        if su["result"] == "open" and spot:
+            beyond = past_levels(su, float(spot))
+            if beyond:
+                return f"{underlying} is now {float(spot):,.2f}, {beyond}"
     return None
 
 

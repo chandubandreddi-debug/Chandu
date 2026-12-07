@@ -27,6 +27,8 @@ orb = load("trader-kite", "orb_bot")
 
 with open(os.path.join(FIX, "trader-kite", "nifty_5m_2026-11-30_to_12-04.json")) as fh:
     WEEK = json.load(fh)["data"]
+with open(os.path.join(FIX, "trader-kite", "nifty_5m_2026-12-07.json")) as fh:
+    DEC7 = WEEK + json.load(fh)["data"]   # Monday 7 Dec 2026: a short setup that failed within 10 minutes
 EXPIRIES = ["2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29", "2027-01-05"]
 DAY = "2026-12-03"
 
@@ -177,6 +179,28 @@ class Signal(unittest.TestCase):
         s = smc.signal(state("13:31", candles=c), cfg())
         self.assertIn("already ended (stop)", s["reason"])
 
+    def test_spot_already_past_the_stop_refuses_the_entry(self):
+        s = smc.signal(state(spot_ltp=25480.0), cfg())
+        self.assertEqual(s["action"], "none")
+        self.assertIn("at or past the setup's stop 25,480.25", s["reason"])
+        s = smc.signal(state(spot_ltp=25700.0), cfg())
+        self.assertIn("at or past the setup's target 25,697.15", s["reason"])
+        self.assertEqual(smc.signal(state(spot_ltp=25560.0), cfg())["strike"], 25550)
+
+    def test_7_dec_short_refused_once_the_index_is_back_at_the_stop(self):
+        # the 12:25 fill; at 12:36 the 12:35 bar (still forming) traded up to 25,775.80
+        def run(spot):
+            now = at("12:36", "2026-12-07")
+            st = {"now": now, "underlying": "NIFTY", "candles": {"data": [c for c in DEC7 if c["date"] < now]},
+                  "expiries": EXPIRIES, "orders": {"data": []}, "positions": {"data": []}, "spot_ltp": spot}
+            return smc.signal(st, cfg())
+        ok = run(25762.1)
+        self.assertEqual((ok["action"], ok["tradingsymbol"]), ("lookup", "NIFTY26D0825750PE"))
+        self.assertEqual(ok["setup"]["stop"], 25771.5)
+        refused = run(25775.8)
+        self.assertEqual(refused["action"], "none")
+        self.assertIn("past the setup's stop 25,771.50", refused["reason"])
+
     def test_one_smc_trade_per_underlying(self):
         s = smc.signal(state(orders=[entry()]), cfg())
         self.assertIn("one SMC trade per underlying", s["reason"])
@@ -231,6 +255,19 @@ class OrderAndManage(unittest.TestCase):
         r = self.mng("13:31", c)
         self.assertEqual(r["actions"][0]["kind"], "exit")
         self.assertIn("hit the setup's stop 25,480.25", r["actions"][0]["why"])
+
+    def test_exits_on_the_live_index_price_before_the_bar_closes(self):
+        r = self.mng("13:31", upto("13:31"))
+        self.assertEqual(r["actions"][0]["kind"], "stop")
+        sym = "NIFTY26D0825550CE"
+        s = {"now": at("13:31"), "orders": {"data": [entry()]},
+             "positions": {"data": [{"tradingsymbol": sym, "exchange": "NFO", "product": "MIS", "quantity": 65,
+                                     "average_price": 80.8, "last_price": 85}]},
+             "candles": {"NIFTY": {"data": upto("13:31")}}, "quotes": {sym: 85}, "ticks": {sym: 0.05},
+             "spots": {"NIFTY": 25479.0}}
+        r = smc.manage(s, cfg())
+        self.assertEqual(r["actions"][0]["kind"], "exit")
+        self.assertIn("NIFTY is now 25,479.00, at or past the setup's stop", r["actions"][0]["why"])
 
     def test_leaves_the_orb_bots_positions_alone(self):
         s = {"now": at("13:31"), "orders": {"data": [entry(tag="ORBBOT")]},

@@ -82,6 +82,6 @@
     "session_start": "09:20",
     "entry_end": "14:30",
     "squareoff": "14:55",
-    "max_signal_age_minutes": 35
+    "max_signal_age_minutes": 12
   }
 }
