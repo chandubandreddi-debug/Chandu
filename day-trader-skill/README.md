@@ -161,6 +161,8 @@ How it runs:
 
 `pine/orb_strategy.pine` is the same strategy as a TradingView strategy for a 5-minute chart of NIFTY 50, NIFTY BANK or SENSEX. Open the Pine Editor, paste the file, then "Add to chart" to backtest. The backtest trades the index itself, so its profit is not option profit.
 
+`pine/smc_5step_strategy.pine` is a Smart Money Concepts strategy in five steps: a higher-timeframe point of interest (an unfilled 1-hour fair value gap or the previous day's high / low), a liquidity sweep of the last swing, a displacement candle that breaks structure, the fair value gap it leaves, and a limit entry at that gap with the stop beyond the sweep and a 2R target. Use it on a 5-minute chart the same way.
+
 ## 🤖 Using with AI Assistants
 
 ### With Google Antigravity AI (Free / Default)

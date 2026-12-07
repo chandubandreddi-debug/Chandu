@@ -1,0 +1,322 @@
+//@version=6
+// SMC 5-step intraday strategy for NSE/BSE: HTF POI > Liquidity sweep > Displacement > FVG > Entry.
+//
+// Each step is an exact rule, checked in order, long and short mirrored:
+//   1. HTF POI      Price trades into an unfilled higher-timeframe fair value gap
+//                   (bullish gap for longs, bearish for shorts), or through the previous
+//                   day's low (longs) / high (shorts).
+//   2. Liquidity    Within "POI window" bars, a candle wicks below the last swing low and
+//      sweep        closes back above it (shorts: above the swing high, closes back below).
+//   3. Displacement Within "sweep window" bars, a strong candle in the trade's direction:
+//                   body >= x ATR(14) and >= % of its range, and (optionally) a close beyond
+//                   the last swing high / low: a market structure shift.
+//   4. FVG          The displacement candle leaves a fair value gap: the next candle's low is
+//                   above the high two candles back (shorts: high below the low two back).
+//   5. Entry        Limit order at the gap's edge (or middle). Stop beyond the sweep wick,
+//                   target = reward:risk x risk. The order is cancelled if price closes through
+//                   the far side of the gap, after "entry window" bars, or outside the session.
+// One setup at a time per side, max trades per day, everything flat at the square-off.
+//
+// Use it on a 5-minute (or 3 / 15-minute) chart of NIFTY 50, NIFTY BANK, SENSEX or a stock.
+// The backtest trades the chart's symbol: on an index, its profit is not option profit.
+strategy("SMC 5-Step: HTF POI > Sweep > Displacement > FVG > Entry", shorttitle = "SMC 5-Step", overlay = true,
+     initial_capital = 500000, currency = currency.INR,
+     default_qty_type = strategy.fixed, default_qty_value = 65,
+     commission_type = strategy.commission.cash_per_order, commission_value = 20,
+     max_boxes_count = 200, max_labels_count = 300)
+
+// ---------------------------------------------------------------- inputs
+g1 = "1. HTF POI"
+htf          = input.timeframe("60", "Higher timeframe", group = g1)
+usePrevDay   = input.bool(true, "Also use previous day high / low", group = g1)
+poiWindow    = input.int(24, "Sweep must come within (bars after the POI tap)", minval = 1, group = g1)
+showHtfZones = input.bool(true, "Show the HTF fair value gaps", group = g1)
+
+g2 = "2. Liquidity sweep"
+swingLen     = input.int(3, "Swing strength (bars each side)", minval = 1, maxval = 20, group = g2)
+sweepWindow  = input.int(12, "Displacement must come within (bars after the sweep)", minval = 1, group = g2)
+
+g3 = "3. Displacement"
+dispAtrMult  = input.float(1.2, "Body at least x ATR(14)", minval = 0.1, step = 0.1, group = g3)
+dispBodyPct  = input.float(60, "Body at least % of the candle's range", minval = 10, maxval = 100, group = g3)
+requireMss   = input.bool(true, "Must close beyond the last swing (market structure shift)", group = g3)
+
+g4 = "4. FVG"
+entryAt      = input.string("FVG edge", "Entry price", options = ["FVG edge", "FVG middle (CE)"], group = g4)
+entryWindow  = input.int(10, "Cancel the entry order after (bars)", minval = 1, group = g4)
+
+g5 = "5. Entry and risk"
+rr           = input.float(2.0, "Reward : risk", minval = 0.5, step = 0.25, group = g5)
+stopBuffer   = input.int(10, "Stop buffer beyond the sweep wick (ticks)", minval = 0, group = g5)
+maxTrades    = input.int(2, "Max trades per day", minval = 1, group = g5)
+allowLong    = input.bool(true, "Take longs (calls)", group = g5)
+allowShort   = input.bool(true, "Take shorts (puts)", group = g5)
+
+gS = "Session (IST)"
+entrySess    = input.session("0920-1430", "Setups and entries allowed", group = gS)
+sqOffHour    = input.int(15, "Square-off hour", minval = 9, maxval = 15, group = gS)
+sqOffMin     = input.int(10, "Square-off minute", minval = 0, maxval = 59, group = gS)
+
+TZ = "Asia/Kolkata"
+
+// ---------------------------------------------------------------- guards
+if timeframe.in_seconds(htf) <= timeframe.in_seconds(timeframe.period)
+    runtime.error("The higher timeframe must be above the chart's timeframe.")
+
+// ---------------------------------------------------------------- day, session, square-off
+newDay       = timeframe.change("D")
+inSession    = not na(time(timeframe.period, entrySess, TZ))
+closeMinutes = hour(time_close, TZ) * 60 + minute(time_close, TZ)
+pastSqOff    = closeMinutes >= sqOffHour * 60 + sqOffMin
+
+var int tradesToday = 0
+if newDay
+    tradesToday := 0
+if strategy.position_size != 0 and strategy.position_size[1] == 0
+    tradesToday += 1
+canTrade = inSession and not pastSqOff and tradesToday < maxTrades
+
+// ---------------------------------------------------------------- 1. HTF POI
+// The last COMPLETED higher-timeframe 3-candle pattern ([1] with lookahead on: no repainting).
+htfFvg() =>
+    bullOk = low[1] > high[3]
+    bearOk = high[1] < low[3]
+    [bullOk ? low[1] : na, bullOk ? high[3] : na, bearOk ? low[3] : na, bearOk ? high[1] : na]
+
+[hBullTop, hBullBot, hBearTop, hBearBot] = request.security(syminfo.tickerid, htf, htfFvg(), lookahead = barmerge.lookahead_on)
+[pdh, pdl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+
+var float bullTop = na
+var float bullBot = na
+var float bearTop = na
+var float bearBot = na
+var float seenBullTop = na
+var float seenBearBot = na
+
+// a new HTF gap replaces the old one
+if not na(hBullTop) and (na(seenBullTop) or hBullTop != seenBullTop)
+    bullTop := hBullTop
+    bullBot := hBullBot
+    seenBullTop := hBullTop
+if not na(hBearBot) and (na(seenBearBot) or hBearBot != seenBearBot)
+    bearTop := hBearTop
+    bearBot := hBearBot
+    seenBearBot := hBearBot
+
+// a gap is spent once price closes through it
+if not na(bullBot) and close < bullBot
+    bullTop := na
+    bullBot := na
+if not na(bearTop) and close > bearTop
+    bearTop := na
+    bearBot := na
+
+tapBull = (not na(bullTop) and low <= bullTop and high >= bullBot) or (usePrevDay and not na(pdl) and low <= pdl)
+tapBear = (not na(bearBot) and high >= bearBot and low <= bearTop) or (usePrevDay and not na(pdh) and high >= pdh)
+
+// ---------------------------------------------------------------- swings, candle size
+ph = ta.pivothigh(high, swingLen, swingLen)
+pl = ta.pivotlow(low, swingLen, swingLen)
+var float swingHigh = na
+var float swingLow  = na
+if not na(ph)
+    swingHigh := ph
+if not na(pl)
+    swingLow := pl
+
+atr  = ta.atr(14)
+body = math.abs(close - open)
+rng  = high - low
+bigBody = body >= dispAtrMult * atr and rng > 0 and body >= dispBodyPct / 100 * rng
+
+// ---------------------------------------------------------------- long setup (stages 0-4)
+// 0 idle, 1 POI tapped, 2 liquidity swept, 3 displacement printed, 4 entry order working
+var int   stL = 0
+var int   barL = na
+var float sweepL = na
+var float entryL = na
+var float stopL = na
+var float tgtL = na
+var float fvgTopL = na
+var float fvgBotL = na
+
+// short setup, mirrored
+var int   stS = 0
+var int   barS = na
+var float sweepS = na
+var float entryS = na
+var float stopS = na
+var float tgtS = na
+var float fvgTopS = na
+var float fvgBotS = na
+
+if newDay
+    stL := 0
+    stS := 0
+    strategy.cancel("Long")
+    strategy.cancel("Short")
+
+sweptL = false
+dispL = false
+setupL = false
+sweptS = false
+dispS = false
+setupS = false
+
+if allowLong and inSession
+    st0 = stL
+    if st0 == 0
+        if tapBull
+            stL := 1
+            barL := bar_index
+    else if st0 == 1
+        if bar_index - barL > poiWindow
+            stL := 0
+        else if not na(swingLow) and low < swingLow and close > swingLow
+            stL := 2
+            barL := bar_index
+            sweepL := low
+            sweptL := true
+    else if st0 == 2
+        sweepL := math.min(sweepL, low)
+        mssOk = not requireMss or (not na(swingHigh) and close > swingHigh)
+        if bar_index - barL > sweepWindow
+            stL := 0
+        else if close > open and bigBody and mssOk
+            stL := 3
+            dispL := true
+    else if st0 == 3
+        // the candle after the displacement: is there a gap between it and the candle before?
+        if low > high[2]
+            fvgTopL := low
+            fvgBotL := high[2]
+            entryL := entryAt == "FVG edge" ? fvgTopL : (fvgTopL + fvgBotL) / 2
+            stopL := sweepL - stopBuffer * syminfo.mintick
+            if entryL > stopL
+                tgtL := entryL + rr * (entryL - stopL)
+                stL := 4
+                barL := bar_index
+                setupL := true
+            else
+                stL := 0
+        else
+            stL := 2    // no gap: keep waiting for a displacement that leaves one
+    else if st0 == 4
+        if bar_index - barL > entryWindow or close < fvgBotL
+            strategy.cancel("Long")
+            stL := 0
+
+if allowShort and inSession
+    st0 = stS
+    if st0 == 0
+        if tapBear
+            stS := 1
+            barS := bar_index
+    else if st0 == 1
+        if bar_index - barS > poiWindow
+            stS := 0
+        else if not na(swingHigh) and high > swingHigh and close < swingHigh
+            stS := 2
+            barS := bar_index
+            sweepS := high
+            sweptS := true
+    else if st0 == 2
+        sweepS := math.max(sweepS, high)
+        mssOk = not requireMss or (not na(swingLow) and close < swingLow)
+        if bar_index - barS > sweepWindow
+            stS := 0
+        else if close < open and bigBody and mssOk
+            stS := 3
+            dispS := true
+    else if st0 == 3
+        if high < low[2]
+            fvgTopS := low[2]
+            fvgBotS := high
+            entryS := entryAt == "FVG edge" ? fvgBotS : (fvgTopS + fvgBotS) / 2
+            stopS := sweepS + stopBuffer * syminfo.mintick
+            if stopS > entryS
+                tgtS := entryS - rr * (stopS - entryS)
+                stS := 4
+                barS := bar_index
+                setupS := true
+            else
+                stS := 0
+        else
+            stS := 2
+    else if st0 == 4
+        if bar_index - barS > entryWindow or close > fvgTopS
+            strategy.cancel("Short")
+            stS := 0
+
+// outside the session, nothing stays armed
+if not inSession
+    if stL == 4
+        strategy.cancel("Long")
+    if stS == 4
+        strategy.cancel("Short")
+    stL := 0
+    stS := 0
+
+// ---------------------------------------------------------------- 5. entries and exits
+if stL == 4 and canTrade and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, limit = entryL, comment = "SMC long")
+    strategy.exit("Long exit", "Long", stop = stopL, limit = tgtL, comment_loss = "stop", comment_profit = "target")
+if stS == 4 and canTrade and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, limit = entryS, comment = "SMC short")
+    strategy.exit("Short exit", "Short", stop = stopS, limit = tgtS, comment_loss = "stop", comment_profit = "target")
+
+// once a side fills, the other side's order goes and both setups reset
+if strategy.position_size > 0 and strategy.position_size[1] == 0
+    strategy.cancel("Short")
+    stL := 0
+    stS := 0
+    bullTop := na
+    bullBot := na
+if strategy.position_size < 0 and strategy.position_size[1] == 0
+    strategy.cancel("Long")
+    stL := 0
+    stS := 0
+    bearTop := na
+    bearBot := na
+
+if pastSqOff
+    strategy.cancel("Long")
+    strategy.cancel("Short")
+    if strategy.position_size != 0
+        strategy.close_all(comment = "square-off")
+
+// ---------------------------------------------------------------- display
+pBullTop = plot(showHtfZones ? bullTop : na, "HTF bullish FVG top", color.new(color.teal, 60), 1, plot.style_linebr)
+pBullBot = plot(showHtfZones ? bullBot : na, "HTF bullish FVG bottom", color.new(color.teal, 60), 1, plot.style_linebr)
+fill(pBullTop, pBullBot, color.new(color.teal, 88), title = "HTF bullish FVG")
+pBearTop = plot(showHtfZones ? bearTop : na, "HTF bearish FVG top", color.new(color.maroon, 60), 1, plot.style_linebr)
+pBearBot = plot(showHtfZones ? bearBot : na, "HTF bearish FVG bottom", color.new(color.maroon, 60), 1, plot.style_linebr)
+fill(pBearTop, pBearBot, color.new(color.maroon, 88), title = "HTF bearish FVG")
+plot(usePrevDay ? pdh : na, "Previous day high", color.new(color.orange, 40), 1, plot.style_stepline)
+plot(usePrevDay ? pdl : na, "Previous day low", color.new(color.orange, 40), 1, plot.style_stepline)
+
+plotshape(sweptL, "Sell-side liquidity swept", shape.xcross, location.belowbar, color.teal, size = size.tiny)
+plotshape(sweptS, "Buy-side liquidity swept", shape.xcross, location.abovebar, color.maroon, size = size.tiny)
+plotshape(dispL, "Bullish displacement", shape.arrowup, location.belowbar, color.teal, size = size.small)
+plotshape(dispS, "Bearish displacement", shape.arrowdown, location.abovebar, color.maroon, size = size.small)
+
+if setupL
+    box.new(bar_index - 2, fvgTopL, bar_index + entryWindow, fvgBotL, border_color = color.new(color.teal, 30),
+         bgcolor = color.new(color.teal, 80))
+    label.new(bar_index, fvgBotL, "LONG setup\nentry " + str.tostring(entryL, format.mintick) + "\nstop " +
+         str.tostring(stopL, format.mintick) + "\ntarget " + str.tostring(tgtL, format.mintick),
+         style = label.style_label_up, color = color.new(color.teal, 20), textcolor = color.white, size = size.small)
+if setupS
+    box.new(bar_index - 2, fvgTopS, bar_index + entryWindow, fvgBotS, border_color = color.new(color.maroon, 30),
+         bgcolor = color.new(color.maroon, 80))
+    label.new(bar_index, fvgTopS, "SHORT setup\nentry " + str.tostring(entryS, format.mintick) + "\nstop " +
+         str.tostring(stopS, format.mintick) + "\ntarget " + str.tostring(tgtS, format.mintick),
+         style = label.style_label_down, color = color.new(color.maroon, 20), textcolor = color.white, size = size.small)
+
+// ---------------------------------------------------------------- alerts
+if setupL and canTrade
+    alert('{"strategy":"SMC5","side":"CE","symbol":"' + syminfo.ticker + '","entry":' + str.tostring(entryL) +
+         ',"stop":' + str.tostring(stopL) + ',"target":' + str.tostring(tgtL) + '}', alert.freq_once_per_bar_close)
+if setupS and canTrade
+    alert('{"strategy":"SMC5","side":"PE","symbol":"' + syminfo.ticker + '","entry":' + str.tostring(entryS) +
+         ',"stop":' + str.tostring(stopS) + ',"target":' + str.tostring(tgtS) + '}', alert.freq_once_per_bar_close)
