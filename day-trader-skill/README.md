@@ -154,6 +154,7 @@ python trader-broker/angel_ticket.py --symbol NIFTY24OCT2424500CE --token 999260
 
 How it runs:
 - `trader-kite/orb_bot.py` decides (offline, tested); `trader-kite/SKILL.md` is the playbook a scheduled Claude run follows to fetch Kite data and request approval.
+- `trader-kite/smc_bot.py` runs the SMC 5-step strategy (the rules of `pine/smc_5step_strategy.pine`) in the same runs: once the index trades back into the fair value gap it buys the ATM call or put, and it exits on the premium stop or target, on the setup's own index stop or target, or at the square-off. Its settings are under `smc_bot` in `config_indian.json`; `python3 trader-kite/smc_bot.py scan` lists the setups it found, step by step.
 - Settings live under `kite_bot` in `config_indian.json`. Set `"mode": "paper"` to see what it would do without proposing orders, or `"enabled": false` to stop it.
 - Kite Connect API orders need a registered static IP (from 1 April 2026), which is why orders go through the Kite connector rather than a GitHub Actions script.
 

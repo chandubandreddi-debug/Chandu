@@ -89,6 +89,8 @@ def load_config(path=CONFIG_FILE):
     cfg.update(raw.get("kite_bot", {}))
     for key, default in (("max_loss_per_trade_inr", 2000), ("max_daily_loss_inr", 5000), ("max_trades_per_day", 3)):
         cfg[key] = raw.get(key, default)
+    # max_trades_per_day counts the entries of every bot (this one and the SMC bot)
+    cfg["count_tags"] = [cfg["tag"], raw.get("smc_bot", {}).get("tag", "SMCBOT")]
     return cfg
 
 
@@ -193,6 +195,14 @@ def bot_entries(orders, tag, underlying=None):
     return out
 
 
+def entries_today(orders, cfg):
+    """Entries of every bot listed in cfg["count_tags"] (for max_trades_per_day)."""
+    out = []
+    for tag in dict.fromkeys(cfg.get("count_tags") or [cfg["tag"]]):
+        out.extend(bot_entries(orders, tag))
+    return out
+
+
 def day_pnl(positions):
     total = 0.0
     for p in unwrap(positions):
@@ -227,7 +237,7 @@ def signal(state, cfg):
     orders, positions = state.get("orders", []), state.get("positions", [])
     if bot_entries(orders, cfg["tag"], underlying):
         return none(f"already traded {underlying} today (one ORB trade per underlying per day)")
-    if len(bot_entries(orders, cfg["tag"])) >= cfg["max_trades_per_day"]:
+    if len(entries_today(orders, cfg)) >= cfg["max_trades_per_day"]:
         return none(f"reached max_trades_per_day ({cfg['max_trades_per_day']})")
     pnl = day_pnl(positions)
     if pnl <= -cfg["max_daily_loss_inr"]:
@@ -256,11 +266,16 @@ def signal(state, cfg):
     if (side == "CE" and last["close"] <= high) or (side == "PE" and last["close"] >= low):
         return none(f"price closed back inside the range at {last['start'].strftime('%H:%M')}", **info)
 
+    return lookup(state, underlying, spec, side, float(state.get("spot_ltp") or last["close"]), now, cfg, info,
+                  warning)
+
+
+def lookup(state, underlying, spec, side, spot, now, cfg, info, warning=None):
+    """The ATM option contract to confirm and quote before the entry order."""
     expiries = sorted(dt.date.fromisoformat(e) for e in state.get("expiries", []))
     expiry = pick_expiry(expiries, now.date(), cfg["skip_expiry_day"])
     if expiry is None:
         return none("no usable option expiry in the state file", **info)
-    spot = float(state.get("spot_ltp") or last["close"])
     strike = atm_strike(spot, spec["strike_step"])
     symbol = option_symbol(underlying, expiry, strike, side, is_monthly_expiry(expiry, expiries))
     out = {"action": "lookup", "underlying": underlying, "spot": spot, "strike": strike,
@@ -323,15 +338,20 @@ def order(state, cfg):
     if cfg["mode"] == "paper":
         return {"action": "paper", "plan": plan, "would_place": call}
     return {"action": "place", "plan": plan, "call": call,
-            "why": f"{sig['underlying']} closed {'above' if sig['side'] == 'CE' else 'below'} the opening range "
-                   f"at {sig['signal_bar']}: buy {lots} lot(s) of {sig['tradingsymbol']}"}
+            "why": (sig.get("why") or f"{sig['underlying']} closed {'above' if sig['side'] == 'CE' else 'below'} "
+                                      f"the opening range at {sig['signal_bar']}")
+                   + f": buy {lots} lot(s) of {sig['tradingsymbol']}"}
 
 
 # --------------------------------------------------------------------------- manage
 
 
-def manage(state, cfg):
-    """Stop orders to place and exits to make for the bot's open positions."""
+def manage(state, cfg, invalidate=None):
+    """Stop orders to place and exits to make for the bot's open positions.
+
+    `invalidate(state, cfg, sym, now)` returns a reason to exit early, or None;
+    the default is the ORB rule (the index back through the range middle)."""
+    invalidate = invalidate or invalidated
     now = parse_ist(state["now"])
     orders = unwrap(state.get("orders", []))
     mine = bot_orders(orders, cfg["tag"])
@@ -363,7 +383,7 @@ def manage(state, cfg):
         elif ltp and ltp >= target:
             reason = f"target ₹{target} reached (last ₹{ltp})"
         else:
-            reason = invalidated(state, cfg, sym, now)
+            reason = invalidate(state, cfg, sym, now)
 
         if reason:
             price = max(round_to_tick(ltp * (1 - cfg["exit_buffer_pct"] / 100), tick, "down"), tick) if ltp else None

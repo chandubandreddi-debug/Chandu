@@ -1,6 +1,6 @@
-# Scheduling the Kite ORB bot
+# Scheduling the Kite ORB + SMC bot
 
-The bot runs as three scheduled Claude routines on weekdays. Create them on the
+One run drives both bots (the opening-range breakout and the SMC 5-step setup). They run as three scheduled Claude routines on weekdays. Create them on the
 claude.ai routines page, so that you can attach your **Kite** connector (a routine
 without it cannot read data or request approvals). For each routine:
 
@@ -11,23 +11,25 @@ without it cannot read data or request approvals). For each routine:
 
 | Routine | Schedule (IST, Monday to Friday) | Cron (`CRON_TZ=Asia/Kolkata`) | Last line of the prompt |
 | --- | --- | --- | --- |
-| Kite ORB bot: entry and manage (:36) | 09:36, 10:36, 11:36, 12:36, 13:36 | `36 9-13 * * 1-5` | `Pass: entry and manage.` |
-| Kite ORB bot: entry and manage (:06) | 10:06, 11:06, 12:06, 13:06, 14:06 | `6 10-14 * * 1-5` | `Pass: entry and manage.` |
-| Kite ORB bot: square-off | 14:56 | `56 14 * * 1-5` | `Pass: square-off only. Run the manage step; skip the entry step.` |
+| Kite bots: entry and manage (:36) | 09:36, 10:36, 11:36, 12:36, 13:36, 14:36 | `36 9-14 * * 1-5` | `Pass: entry and manage.` |
+| Kite bots: entry and manage (:06) | 10:06, 11:06, 12:06, 13:06, 14:06 | `6 10-14 * * 1-5` | `Pass: entry and manage.` |
+| Kite bots: square-off | 14:56 | `56 14 * * 1-5` | `Pass: square-off only. Run the manage step; skip the entry step.` |
 
-Together the first two check about every 30 minutes. Runs after 14:00 only
-manage positions, since `kite_bot.entry_end` stops new entries. On weekends and
+Together the first two check about every 30 minutes. The SMC bot takes entries
+until 14:30 (`smc_bot.entry_end`) and acts on a fill up to 35 minutes old, so the
+14:36 run catches the last ones; the ORB bot stops new entries at 14:00
+(`kite_bot.entry_end`). Runs after that only manage positions. On weekends and
 NSE holidays the bot reports that the market is closed and does nothing.
 
 ## Prompt
 
 ```text
-Run one pass of the Kite ORB bot for the account holder, who asked for this automation and approves every order in Kite.
+Run one pass of the Kite ORB + SMC bot for the account holder, who asked for this automation and approves every order in Kite.
 
 Repository: chandubandreddi-debug/Chandu. The bot lives in day-trader-skill/trader-kite/. If that folder is missing on the checked-out branch, run `git fetch origin claude/day-trader-skill-setup-7r68hg && git checkout FETCH_HEAD` and use that.
 
-Follow day-trader-skill/trader-kite/SKILL.md exactly, using the Kite connector: check the session, gather the state, run `manage` first, then `signal` / `order` if entries are still allowed. Hard rules:
-- Only make the Kite order calls that orb_bot.py printed in this run, copied field for field. Never invent, resize or re-price an order.
+Follow day-trader-skill/trader-kite/SKILL.md exactly, using the Kite connector: check the session, gather the state, run both bots' `manage` first, then `signal` / `order` for each bot whose entries are still allowed. Hard rules:
+- Only make the Kite order calls that orb_bot.py or smc_bot.py printed in this run, copied field for field. Never invent, resize or re-price an order.
 - Every orders call uses approval_method "browser". Never open or approve the approval link, never enable future-order permission, never repeat an order call that returned approval_required.
 - If anything is unexpected (an error, an expired Kite session, an instrument not found, a position the bot did not open), stop and report it. If the Kite connector's tools are not available in this session, stop and report that.
 - Write state files to a scratch directory only. Do not commit, push or change any file in the repository.

@@ -1,15 +1,24 @@
 ---
 name: trader-kite
-description: Kite ORB Bot. Runs the opening-range breakout strategy on NIFTY weekly options through the Kite (Zerodha) connector, with the account holder approving every order in Kite. Each run reads the 5-minute index candles, today's orders and positions, lets trader-kite/orb_bot.py decide, and then requests approval for exactly the orders it proposes: an IOC limit buy of the ATM call or put after a close outside the 09:15-09:30 range, an SL stop once filled, and an exit on the target, on a close back through the middle of the range, or at the 14:55 square-off. Use when a scheduled ORB bot run fires, or when the user says "run the ORB bot", "check for a breakout", "manage my bot trade", "square off the bot".
+description: Kite ORB + SMC Bot. Runs two strategies on NIFTY weekly options through the Kite (Zerodha) connector, with the account holder approving every order in Kite. The opening-range breakout (orb_bot.py) and the SMC 5-step setup (smc_bot.py, the rules of pine/smc_5step_strategy.pine: HTF POI, liquidity sweep, displacement, FVG, entry at the gap). Each run reads the 5-minute index candles, today's orders and positions, lets trader-kite/orb_bot.py decide, and then requests approval for exactly the orders it proposes: an IOC limit buy of the ATM call or put after a close outside the 09:15-09:30 range, an SL stop once filled, and an exit on the target, on a close back through the middle of the range, or at the 14:55 square-off. The SMC bot buys the ATM call or put once the index trades back into the gap, and exits on the premium stop or target, when the index reaches the setup's own stop or target, or at the square-off. Use when a scheduled bot run fires, or when the user says "run the ORB bot", "run the SMC bot", "check for a breakout", "any SMC setup", "manage my bot trade", "square off the bot".
 ---
 
-# Kite ORB Bot
+# Kite ORB + SMC Bot
 
-You run one pass of the bot. `orb_bot.py` decides; you fetch the data it needs
-through the Kite connector and request approval for the orders it prints, exactly
-as printed. The rules here are not negotiable:
+You run one pass of both bots. Two engines decide, each for its own trades:
 
-- **Never place, modify or cancel an order `orb_bot.py` did not print in this run.**
+| Engine | Strategy | Order tag | Config section |
+| --- | --- | --- | --- |
+| `trader-kite/orb_bot.py` | opening-range breakout | `ORBBOT` | `kite_bot` |
+| `trader-kite/smc_bot.py` | SMC 5-step: HTF POI, sweep, displacement, FVG, entry | `SMCBOT` | `smc_bot` |
+
+They take the same state files and print the same kind of output. You fetch the
+data they need through the Kite connector and request approval for the orders they
+print, exactly as printed. Each manages only positions opened by its own tagged
+orders, `max_trades_per_day` counts both together, and the SMC bot never adds to an
+underlying that already has an open position. The rules here are not negotiable:
+
+- **Never place, modify or cancel an order that `orb_bot.py` or `smc_bot.py` did not print in this run.**
   Copy its `call` object field for field into the Kite `orders` tool. Do not round,
   resize, re-price or "improve" anything.
 - **Every order needs the account holder's approval.** Call `orders` with
@@ -19,8 +28,9 @@ as printed. The rules here are not negotiable:
 - **If anything is unexpected, stop and report.** That includes an `error` action, a
   Kite error, a missing instrument, an expired Kite session, or a position the bot
   did not open. Do not work around it.
-- `kite_bot.mode: "paper"` in `config_indian.json` means: report what the bot
-  would do, and call no order tool at all. `kite_bot.enabled: false` means: do nothing.
+- `mode: "paper"` (in `kite_bot` for the ORB bot, `smc_bot` for the SMC bot) means:
+  report what that bot would do, and call no order tool for it. `enabled: false` means:
+  skip that bot.
 
 This is a tool, not financial advice. Options can lose their whole premium,
 and an order is real money only once the account holder says yes in Kite.
@@ -40,7 +50,9 @@ underlying in `kite_bot.underlyings` (run `python3 trader-kite/orb_bot.py config
 to see them; NIFTY by default):
 
 1. Candles: `market` with `mode: "historical"`, `instrument_token: <spot_token>`,
-   `interval: "5minute"`, `from_date: "<today> 09:15:00"`, `to_date: "<today> 15:30:00"`.
+   `interval: "5minute"`, `from_date: "<7 days ago> 09:15:00"`, `to_date: "<today> 15:30:00"`.
+   The SMC bot needs the earlier days for the 60-minute gaps, the previous day's
+   high and low, the swings and the ATR; the ORB bot uses today's bars only.
 2. Expiries: `market` with `mode: "option_chain"`, `underlying: <name>`,
    `exchange: <exchange>`, `limit: 1`. Keep `data.expiries`.
 3. Spot: `market` with `mode: "ltp"`, `instruments: [<spot_id>]`.
@@ -66,13 +78,15 @@ orders, fetch a fresh price (`market`, `mode: "quote"`, `instruments:
 `ticks`. Then run:
 
     python3 trader-kite/orb_bot.py manage --state manage.json
+    python3 trader-kite/smc_bot.py manage --state manage.json
 
-For each entry in `actions`, in order, make its `call` with the `orders` tool, adding
+For each entry in `actions` of each, in order (the ORB bot's first), make its `call` with the `orders` tool, adding
 `approval_method: "browser"`. Exits come before anything else.
 
 ## 4. Look for an entry
 
-Skip this step if the time is at or after `kite_bot.entry_end`. For each underlying,
+Skip the ORB part if the time is at or after `kite_bot.entry_end`; skip the SMC part
+at or after `smc_bot.entry_end`. For each underlying,
 write `signal.json`:
 
 ```json
@@ -83,7 +97,16 @@ write `signal.json`:
 
     python3 trader-kite/orb_bot.py signal --state signal.json
 
-If `action` is `none`, record the reason and move on. If it is `lookup`:
+If `action` is `none`, record the reason and move on.
+
+Then run the SMC bot on the same file, with `orders` and `positions` fetched
+again if the ORB bot just placed an order. Its entries are allowed until
+`smc_bot.entry_end` (14:30), so run it even when the ORB step was skipped:
+
+    python3 trader-kite/smc_bot.py signal --state signal.json
+
+`smc_bot.py scan` lists every setup the rules found, step by step, to compare with
+the TradingView strategy. If it is `lookup`:
 
 1. Confirm the contract: `market` with `mode: "search"`, `search_mode: "get_by_id"`,
    `id: <id>`. If it is not found, stop and report. Do not guess another symbol.
@@ -93,6 +116,8 @@ If `action` is `none`, record the reason and move on. If it is `lookup`:
    using `lot_size` and `tick_size` from the instrument search, and run:
 
         python3 trader-kite/orb_bot.py order --state order.json
+
+   (`smc_bot.py order` for an SMC signal.)
 
 4. If `action` is `place`, make `call` with the `orders` tool and
    `approval_method: "browser"`. The entry is IOC: if it is approved late and the
@@ -113,6 +138,11 @@ Keep it plain, so it reads well as a phone notification.
 ## Settings (config_indian.json)
 
 Top level: `max_loss_per_trade_inr`, `max_daily_loss_inr`, `max_trades_per_day`.
+`smc_bot`: `enabled`, `mode`, `htf_minutes`, `use_prev_day`, `poi_window`, `swing_len`,
+`sweep_window`, `disp_atr_mult`, `disp_body_pct`, `require_mss`, `entry_at` (`edge` or
+`middle`), `entry_window`, `index_reward_risk`, `stop_buffer_points`, `session_start`,
+`entry_end`, `squareoff`, `max_signal_age_minutes`. It takes its underlyings, sizing and
+premium limits from `kite_bot`.
 `kite_bot`: `enabled`, `mode` (`approve` or `paper`), `underlyings`, `directions`
 (`CE`, `PE`), `entry_end`, `squareoff`, `stop_pct`, `reward_risk`, `budget_inr`,
 `min_premium`, `max_premium`, `max_signal_age_minutes`, `skip_expiry_day`.
