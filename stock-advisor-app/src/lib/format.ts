@@ -14,6 +14,7 @@ export const pct = (v: number | undefined, digits = 2, signed = true) =>
 export const compact = (v: number | undefined) => {
   if (v === undefined || !Number.isFinite(v)) return '—';
   const a = Math.abs(v);
+  if (a >= 1e12) return (v / 1e12).toFixed(2) + ' L Cr';
   if (a >= 1e7) return (v / 1e7).toFixed(2) + ' Cr';
   if (a >= 1e5) return (v / 1e5).toFixed(2) + ' L';
   if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K';
