@@ -1,0 +1,22 @@
+// Offline list so search still works if NSE's autocomplete is slow/unreachable.
+export const POPULAR: { symbol: string; name: string }[] = [
+  ['RELIANCE', 'Reliance Industries'], ['TCS', 'Tata Consultancy Services'], ['HDFCBANK', 'HDFC Bank'],
+  ['ICICIBANK', 'ICICI Bank'], ['INFY', 'Infosys'], ['SBIN', 'State Bank of India'], ['BHARTIARTL', 'Bharti Airtel'],
+  ['ITC', 'ITC'], ['LT', 'Larsen & Toubro'], ['HINDUNILVR', 'Hindustan Unilever'], ['KOTAKBANK', 'Kotak Mahindra Bank'],
+  ['AXISBANK', 'Axis Bank'], ['BAJFINANCE', 'Bajaj Finance'], ['MARUTI', 'Maruti Suzuki India'], ['SUNPHARMA', 'Sun Pharmaceutical'],
+  ['HCLTECH', 'HCL Technologies'], ['ASIANPAINT', 'Asian Paints'], ['TITAN', 'Titan Company'], ['WIPRO', 'Wipro'],
+  ['ULTRACEMCO', 'UltraTech Cement'], ['NTPC', 'NTPC'], ['POWERGRID', 'Power Grid Corporation'], ['ONGC', 'Oil & Natural Gas Corp'],
+  ['M&M', 'Mahindra & Mahindra'], ['TATASTEEL', 'Tata Steel'], ['ADANIENT', 'Adani Enterprises'], ['ADANIPORTS', 'Adani Ports & SEZ'],
+  ['COALINDIA', 'Coal India'], ['JSWSTEEL', 'JSW Steel'], ['BAJAJFINSV', 'Bajaj Finserv'], ['NESTLEIND', 'Nestle India'],
+  ['TECHM', 'Tech Mahindra'], ['HINDALCO', 'Hindalco Industries'], ['GRASIM', 'Grasim Industries'], ['DRREDDY', "Dr. Reddy's Laboratories"],
+  ['CIPLA', 'Cipla'], ['BRITANNIA', 'Britannia Industries'], ['EICHERMOT', 'Eicher Motors'], ['HEROMOTOCO', 'Hero MotoCorp'],
+  ['APOLLOHOSP', 'Apollo Hospitals'], ['TRENT', 'Trent'], ['BEL', 'Bharat Electronics'], ['HAL', 'Hindustan Aeronautics'],
+  ['ZOMATO', 'Zomato / Eternal'], ['ETERNAL', 'Eternal'], ['IRFC', 'Indian Railway Finance Corp'], ['TATAPOWER', 'Tata Power'],
+  ['DMART', 'Avenue Supermarts'], ['PIDILITIND', 'Pidilite Industries'], ['VEDL', 'Vedanta'], ['IOC', 'Indian Oil Corp'],
+  ['BPCL', 'Bharat Petroleum'], ['GAIL', 'GAIL India'], ['BANKBARODA', 'Bank of Baroda'], ['PNB', 'Punjab National Bank'],
+  ['CANBK', 'Canara Bank'], ['INDUSINDBK', 'IndusInd Bank'], ['YESBANK', 'Yes Bank'], ['IDFCFIRSTB', 'IDFC First Bank'],
+  ['SUZLON', 'Suzlon Energy'], ['IRCTC', 'IRCTC'], ['DLF', 'DLF'], ['JIOFIN', 'Jio Financial Services'], ['LICI', 'LIC of India'],
+  ['PAYTM', 'One 97 Communications (Paytm)'], ['NYKAA', 'FSN E-Commerce (Nykaa)'], ['POLYCAB', 'Polycab India'], ['DIVISLAB', "Divi's Laboratories"],
+  ['SIEMENS', 'Siemens'], ['ABB', 'ABB India'], ['HAVELLS', 'Havells India'], ['DABUR', 'Dabur India'], ['GODREJCP', 'Godrej Consumer Products'],
+  ['SBILIFE', 'SBI Life Insurance'], ['HDFCLIFE', 'HDFC Life Insurance'], ['SHRIRAMFIN', 'Shriram Finance'], ['CHOLAFIN', 'Cholamandalam Finance'],
+].map(([symbol, name]) => ({ symbol, name }));
