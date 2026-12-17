@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StockSense NSE</title>
+<meta name="claude:search" content="An NSE stock analysis app: type an Indian stock symbol and get a buy, hold or sell verdict with long-term, swing, intraday and adaptive trading strategies, price predictions from next day to one year, the reasons behind each call, key values and recent news. It looks up current NSE prices and news on the web. Black and white with a mint verdict panel, like a trading terminal or stock screener.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0a0a);--ink:light-dark(#0a0a0a,#f4f4f4);--sub:light-dark(#5c5c5c,#a3a3a3);--line:light-dark(#e6e6e6,#262626);--soft:light-dark(#f4f4f4,#171717);--mint:#b8f5d0;--buy:light-dark(#0f7a3d,#7ee2a8);--sell:light-dark(#c8102e,#ff7b8a);--hold:light-dark(#8a5a00,#f5c56b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0}
+h2{font-size:22px;margin:0 0 12px}
+h3{font-size:17px;margin:0}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:22px 0 18px;border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
+.top p{margin:6px 0 0;color:var(--sub)}
+form{display:flex;gap:8px;flex:1 1 360px;max-width:520px}
+input{flex:1;font:inherit;font-size:16px;padding:12px 14px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);text-transform:uppercase;min-height:48px}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:10px;min-height:44px}
+.go{background:var(--ink);color:var(--bg);border:0;padding:0 20px}
+.go:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid #2fbf71;outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{background:var(--soft);border:1px solid var(--line);color:var(--ink);padding:0 14px;font-size:14px}
+.status{margin:14px 0 0;font-size:14px;color:var(--sub)}
+.status b{color:var(--ink)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.field{background:var(--mint);color:#0a0a0a;padding:32px max(20px,calc((100vw - 1240px)/2 + 20px));padding-right:32px}
+.field,.field.buy,.field.sell,.field.hold{color:#0a0a0a}.field.sell{background:#ffd6dc}.field.hold{background:#ffeecc}
+.verdict{font-family:"Space Grotesk";font-weight:700;font-size:clamp(44px,8vw,84px);line-height:1;margin:10px 0 6px}
+.price{font-size:clamp(28px,4vw,40px);font-weight:700}
+.field small{font-size:14px;opacity:.75}
+.side{padding:32px 20px;padding-right:max(20px,calc((100vw - 1240px)/2 + 20px))}
+.side p{margin:0 0 16px;font-size:17px}
+.hz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.hz div{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.hz span{display:block;font-size:13px;color:var(--sub)}
+.hz b{font-family:"Space Grotesk";font-size:18px}
+.buy{color:var(--buy)}.sell{color:var(--sell)}.hold{color:var(--hold)}
+.bar{display:grid;grid-template-columns:8em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.track{height:8px;background:var(--soft);border-radius:4px;position:relative;overflow:hidden}
+.track i{position:absolute;top:0;bottom:0;border-radius:4px}
+.track::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--sub)}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:18px 0 6px;position:sticky;top:0;background:var(--bg);z-index:2}
+.tab{background:none;border:1px solid var(--line);color:var(--ink);padding:0 16px;flex:none}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{padding-bottom:40px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px;margin-top:12px}
+.card{border:1px solid var(--line);border-radius:14px;padding:18px}
+.card .head{display:flex;justify-content:space-between;gap:10px;align-items:start;margin-bottom:8px}
+.pill{font-family:"Space Grotesk";font-weight:700;font-size:14px;padding:4px 12px;border-radius:999px;background:var(--soft);white-space:nowrap}
+.plan{background:var(--soft);border-radius:10px;padding:10px 14px;margin:12px 0}
+.plan div{display:flex;justify-content:space-between;gap:16px;padding:5px 0;font-size:15px}
+.plan span{color:var(--sub);flex:none}
+.plan b{text-align:right}
+ul{margin:6px 0 0;padding-left:20px}li{margin:4px 0}
+.lab{font-size:13px;font-weight:600;color:var(--sub);margin-top:12px}
+.why li::marker{content:""}
+.why{padding-left:0;list-style:none}.why li{padding-left:22px;position:relative}
+.why li::before{position:absolute;left:0;font-size:12px;top:3px}
+.why .positive::before{content:"▲";color:var(--buy)}.why .negative::before{content:"▼";color:var(--sell)}.why .neutral::before{content:"●";color:var(--hold)}
+.pred{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) minmax(0,7em);gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.pred .rng{height:10px;background:var(--soft);border-radius:5px;position:relative}
+.pred .rng i{position:absolute;top:-4px;width:18px;height:18px;margin-left:-9px;border-radius:50%}
+.pred .rng em{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--sub)}
+.pred small{display:block;color:var(--sub);font-size:13px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:0 20px}
+.kv div{padding:10px 0;border-bottom:1px solid var(--line)}
+.kv span{display:block;font-size:13px;color:var(--sub)}
+.kv b{font-size:16px}
+.news a{display:block;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.news a:hover b{text-decoration:underline}
+.news small{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+.note{font-size:13px;color:var(--sub)}
+.load{display:flex;gap:12px;align-items:center}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:s 1s linear infinite;flex:none}
+@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;font-size:13px;color:var(--sub)}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.field,.side{padding:24px 20px}.pred{grid-template-columns:minmax(0,1fr) minmax(0,7em)}.pred .rng{grid-column:1/-1;grid-row:2}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>StockSense NSE</h1>
+      <p>Verdict, strategies and price outlook for any NSE stock.</p>
+    </div>
+    <form id="f" autocomplete="off">
+      <input id="sym" name="sym" placeholder="NSE symbol, e.g. RELIANCE" aria-label="NSE stock symbol" maxlength="20">
+      <button class="go" id="go" type="submit">Analyse</button>
+    </form>
+  </div>
+  <div class="chips" id="chips"></div>
+  <p class="status" id="status"></p>
+</header>
+<section class="hero" id="hero"></section>
+<main class="wrap">
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <div id="panel"></div>
+</main>
+<footer class="wrap">
+  <p><b>Educational only, not investment advice.</b> Signals, targets, stop losses and predictions are produced automatically and can be wrong. The developer is not a SEBI-registered investment adviser or research analyst. Stock market investments are subject to market risks; intraday and F&amp;O trading carry very high risk. Verify prices with your broker and consult a SEBI-registered adviser before investing.</p>
+</footer>
+<script id="sample-data" type="application/json">{"symbol":"HDFCBANK","name":"HDFC Bank Limited","price":877.5,"change":-1.5,"pChange":-0.17064846416382254,"asOf":"2026-12-17","prevHigh":878.0499877929688,"prevLow":858,"prevClose":877.5,"verdict":"BUY","confidence":82,"oneLine":"BUY with 82% confidence — price above 200-day average (₹773.68) → long-term uptrend; 50-dma above 200-dma (golden-cross structure).","scores":{"technical":65,"momentum":43,"trend":100,"valuation":0,"sentiment":11,"volume":17,"overall":45},"keyValues":[{"label":"Last price","value":"₹877.50"},{"label":"Change","value":"₹-1.50 (-0.17%)"},{"label":"Day range","value":"₹858.00 – ₹878.05"},{"label":"52-week range","value":"₹669.20 – ₹1,006.40"},{"label":"P/E (Sector P/E)","value":"— (—)"},{"label":"Market cap","value":"—"},{"label":"Volume (vs 20D avg)","value":"2.98 Cr (0.9×)"},{"label":"Delivery %","value":"—"},{"label":"VWAP","value":"—"},{"label":"1W / 1M return","value":"+2.8% / +7.7%"},{"label":"3M / 6M return","value":"+22.5% / +11.8%"},{"label":"1Y return","value":"-12.3%"},{"label":"Volatility (annual)","value":"23.0%"},{"label":"Beta vs NIFTY","value":"1.27"},{"label":"Max drawdown (1Y)","value":"-32.1%"}],"strategies":[{"horizon":"Long term (1–3 years)","action":"BUY","confidence":60,"summary":"Fundamentally and technically strong. Build a position in 2–3 tranches.","entry":"Tranche 1 now near ₹877.50, tranche 2 near ₹784.30, tranche 3 near ₹773.70","stopLoss":735,"targets":[1006.4,1170.1],"holding":"12–36 months; review every quarter after results","rules":["Use a closing-basis stop loss (weekly close), not intraday","Never put more than 5–10% of your portfolio in one stock","Re-evaluate after every quarterly result and major announcement","Add more only if the stock stays above its 200-DMA"],"reasons":[{"text":"Long-term trend intact (above 200-DMA)","impact":"positive"},{"text":"1-year return -12.3%, max drawdown -32.1%","impact":"negative"},{"text":"Annual volatility 23.0% — relatively stable","impact":"neutral"},{"text":"News tone neutral","impact":"neutral"}]},{"horizon":"Short term / swing (1–4 weeks)","action":"BUY","confidence":71,"summary":"Momentum is positive. Buy on a dip towards the 21-EMA or on a breakout above the 10-day high.","entry":"Buy now around ₹877.50 OR on close above ₹888.05","stopLoss":850.95,"targets":[917.35,943.85],"riskReward":2.5,"holding":"5–20 trading days","rules":["Position size: ~37 shares (risking 1% of ₹100K capital)","Book 50% at Target 1 and move stop loss to entry (cost)","Trail the rest with the 21-EMA on a closing basis","Exit if RSI falls below 45 or MACD turns negative"],"reasons":[{"text":"Price above 200-day average (₹773.68) → long-term uptrend","impact":"positive"},{"text":"50-DMA above 200-DMA (golden-cross structure)","impact":"positive"},{"text":"ADX 41.5 shows a strong up-trend","impact":"positive"},{"text":"RSI 66.9 in bullish zone","impact":"positive"},{"text":"MACD below signal line","impact":"negative"}]},{"horizon":"Intraday (same day)","action":"BUY","confidence":55,"summary":"Bullish intraday bias. Buy on a 5-min candle close above the long trigger, ideally above VWAP.","entry":"LONG above ₹875.20 • SHORT below ₹867.15","stopLoss":869,"targets":[884.5,891.25],"riskReward":1.5,"holding":"Plan for next session • exit by 3:15 PM","rules":["Long above ₹875.20: SL ₹869.00, targets ₹884.50 / ₹891.25","Short below ₹867.15: SL ₹873.35, targets ₹857.85 / ₹851.15","Skip the first 15 minutes (9:15–9:30) — let the opening range form","Size: ~161 shares for 1% risk; stop after 2 losing trades in a day","No fresh entries after 2:30 PM"],"reasons":[{"text":"Price above today's CPR (₹868.05–₹874.35)","impact":"positive"},{"text":"CPR width 0.73% → wide CPR: sideways day likely","impact":"neutral"},{"text":"Expected day range ≈ ±₹12.38 (0.7 × ATR)","impact":"neutral"}]},{"horizon":"StockSense strategy — Trend-Pullback","action":"BUY","confidence":71,"summary":"Strong uptrend confirmed. Buy pullbacks into the 9/21-EMA zone, ride the trend with a 2×ATR trailing stop.","entry":"Limit buy zone ₹868.65 – ₹877.50","stopLoss":833.25,"targets":[921.7,957.1],"riskReward":2.5,"holding":"2–8 weeks (trail)","rules":["Trail stop = highest close − 2×ATR","Add on each new 20-day high with volume","Exit fully on close below 50-DMA"],"reasons":[{"text":"Market regime: TRENDING (ADX 41.5), BULLISH bias (200-DMA filter)","impact":"positive"},{"text":"Composite score 45/100 from trend, momentum, volume, valuation and news","impact":"positive"}]}],"predictions":[{"horizon":"Next trading day","expected":878.5,"low":864.75,"high":891.25,"probabilityUp":53},{"horizon":"1 week","expected":881.9,"low":853.7,"high":911.05,"probabilityUp":56},{"horizon":"1 month (short term)","expected":885.8,"low":828.65,"high":946.85,"probabilityUp":56},{"horizon":"3 months","expected":888.9,"low":792,"high":997.7,"probabilityUp":54},{"horizon":"1 year (long term)","expected":929.7,"low":738.7,"high":1170.1,"probabilityUp":60}],"why":[{"text":"Price above 200-day average (₹773.68) → long-term uptrend","impact":"positive"},{"text":"50-DMA above 200-DMA (golden-cross structure)","impact":"positive"},{"text":"ADX 41.5 shows a strong up-trend","impact":"positive"},{"text":"RSI 66.9 in bullish zone","impact":"positive"},{"text":"MACD below signal line","impact":"negative"},{"text":"3-month return +22.46% vs NIFTY → outperforming by 11.5%","impact":"positive"},{"text":"-12.8% from 52-week high (₹1,006.40), +31.1% above 52-week low (₹669.20)","impact":"neutral"},{"text":"News flow: 10 positive, 2 negative, 28 neutral headlines (mixed tone)","impact":"neutral"}],"risks":["Results, global cues, FII/DII flows and RBI/US Fed decisions can invalidate any technical setup."],"news":[{"title":"HDFC Bank Limited Reports ESG Rating Assignment","source":"Nasdaq","url":"https://news.google.com/rss/articles/CBMihgFBVV95cUxPWThzQVJlZGpiRUtVU0xsRVFRTzdyNVdFYXRnSkcweUpfOFlxT21kbVZHWDdBdFl4TkhRUkJLNWpneGlFWWVGRW84QWUzNDc1djVWcGc3SjRjeFlIc2t3NmVBYXJpc3ZWZW9Kek4ybE15NVVFUWR2RmRrbFg0Qm1ZcldlRUNGZw?oc=5","tone":"neutral"},{"title":"HDB: NSE Sustainability assigns HDFC Bank ESG rating of 73","source":"Quantisnow","url":"https://news.google.com/rss/articles/CBMiigFBVV95cUxORXdGQ0VPNDFxMndaSjEzRVVLRkNnaWNvSGZJcjlDLTdoam5Ec1BySXBKbzYwTHJyYUlEdWxDTmFQcDg4cm1WS3pIUWtEdlR4c1BOVUMzQ2xMVFoyZHhab2NfT2FpOUFtX0xheGI1MzNRbzZhd1FmQzljTmFHMXBkYm9Za2R0dGhWZVE?oc=5","tone":"neutral"},{"title":"Private banks may outperform PSBs, says Motilal Oswal; ICICI Bank, HDFC Bank, Kotak among top picks | What lies ahead?","source":"Livemint","url":"https://news.google.com/rss/articles/CBMijgJBVV95cUxNU2lpUmRYN2Eyc2RONkpaRWdyQ0N1b2NIcGhKVFZ5R202bEtCaGpsaFVZTXpDdFNSR0UxT3JxZ3RjYUFOOUhSQV9BNWViaTBoS0hfVThfR2N6RE9UQ1ZJSjFPeEg4a1p2Uy1KSmh4TTBUczdOdnFMYVRSUzBibjM3UFNUSkVWYzhDWFBVOXZBQkxSdHNHekpwV0xadUIzOHlOWXdBZ1FBdmFPR0ZJWDB4aEVGWGJYd1ZfVkZzY1BQRjBxQ3VTb2VMaHQwYlg1Slp3akhldlZMcm1LQUd6OGt2Zm90M2kweldnZlRGMVlZeThjbFFSMTNxQ0IweWx0TklhOGhuN2IyMUNWOTVCeXfSAZMCQVVfeXFMUFYyLWtjVjFGU0Q1bzBlakRLa1ZVcG9iYkgwNlhkYnlYSDJPclBFY2p5UFRZNlZRNXVxZHpxRjJ2WmpTRl9RWTd3TnZxTFAtQjJabE9IazJXbEMxTTB2R016LVNtaVpDbUFfS2hGRG4yeEpheTFfWXhUeHlCdlM5UWxUdnlrYjBkUG14X1YtS0stWDExSDFjcUtKb29rdGlFRGMxQ01iQ2FtbXNTYkt0eUVtWkFHOV9tUk01cndObnRlOVJzSTB6RHVPQUNMcnZWcy1WSEZ3bklQRzhEb0ZtNzB5UW9MTkhLMTNoV1I4Vml0d1NFem9CM3FyMzRkTWR6cHNFTkszVVhGbWNqc0FSUEpLZmc?oc=5","tone":"positive"},{"title":"Form 6-K HDFC BANK LTD For: Dec 16","source":"StreetInsider","url":"https://news.google.com/rss/articles/CBMilwFBVV95cUxPcWtEQ3BPc1VPbmI1OVhhcmFFNE9sRTlHWGV3Y2VUalNHYXRZdVgyRVhkeWJQSDduRDFLaDE4UFRHdXlzYzhKeUFlT1hycWhJVHJTdER3aEVHLXhCdXpzU1JtZHlaTEVtcU5jUDNTdXVVdEhmRnFBemlSSmFKZE9YMVZJTmIzVEpsUnFvckY1dng5bV9aLTRJ?oc=5","tone":"neutral"},{"title":"HDFC Bank Receives ESG Rating of 73 From NSE Sustainability | HDB SEC Filing - Form 6-K","source":"StockTitan","url":"https://news.google.com/rss/articles/CBMirAFBVV95cUxPaldrYkdMYmFidVBzVHd4T2YxTGJQYTd4RWgyRW1qQUt2N1BxVlpMSk96MGdCTWc5aFdqRk1kZ3hocklVaFhHWUxfZlQ2Y05oWi1tMHREX3RhUkZlQUFZOXFOczVTYjlSY2V6OHMyeUFuWXhhRFlKOHR2bUw2Rkd1czlZb2hIN0puTEs0dWg3dkMxUUE5UHludGpwNG15dzRiN0hWanl6bjl2VnlJ?oc=5","tone":"neutral"},{"title":"HDFC Bank Limited (HDFCBANK.NS) Stock Price, News, Quote & History","source":"Yahoo! Finance Canada","url":"https://news.google.com/rss/articles/CBMiW0FVX3lxTE5XTzhGSUFMZ1NyVWthWVk2cEZ3RHZQc0VuT3BxQTBWM3B2V2hIQTBBOENtV0loTTBwXy0tczFvQXEwZlRLTlVhS2hmSkdJb3hFX3JlSlJBTU1weTg?oc=5","tone":"neutral"}]}</script>
+<script>
+{
+const $ = (i) => document.getElementById(i);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const num = (v) => typeof v === 'number' && isFinite(v) ? v : NaN;
+const inr = (v) => isFinite(num(v)) ? '₹' + num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
+const pct = (v) => isFinite(num(v)) ? (v > 0 ? '+' : '') + num(v).toFixed(2) + '%' : '—';
+const cls = (a) => /BUY|ACCUMULATE/.test(a || '') ? 'buy' : /SELL|AVOID/.test(a || '') ? 'sell' : 'hold';
+const safeUrl = (u) => /^https:\/\//.test(u || '') ? u : '';
+const ICON = ['Long term', 'Short term / swing', 'Intraday', 'StockSense strategy'];
+const TABS = ['Strategies', 'Predictions', 'Why', 'Key values', 'News'];
+const POP = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'SBIN', 'TATASTEEL', 'ITC', 'BHARTIARTL'];
+
+let report = JSON.parse($('sample-data').textContent);
+let mode = 'sample';
+let tab = 'Strategies';
+let sources = [];
+let busy = false;
+
+function pivots(h, l, c) {
+  if (![h, l, c].every((x) => isFinite(num(x)))) return null;
+  const p = (h + l + c) / 3, bc = (h + l) / 2, tc = 2 * p - bc;
+  return { 'R2': p + (h - l), 'R1': 2 * p - l, 'CPR top': Math.max(tc, bc), 'Pivot': p, 'CPR bottom': Math.min(tc, bc), 'S1': 2 * p - h, 'S2': p - (h - l) };
+}
+
+function renderStatus() {
+  if (busy) return;
+  $('status').innerHTML = mode === 'sample'
+    ? 'Example: <b>' + esc(report.name) + '</b>, close of ' + esc(report.asOf) + ', from the StockSense engine on 15 months of NSE prices. Enter any symbol to analyse it live.'
+    : 'Live analysis of <b>' + esc(report.name || report.symbol) + '</b> from current web data' + (report.asOf ? ', prices as of ' + esc(report.asOf) : '') + '. ' + (sources.length ? sources.length + ' sources in the News tab.' : '');
+}
+
+function renderHero() {
+  const r = report, c = cls(r.verdict), up = num(r.change) >= 0;
+  const s = r.scores || {};
+  const bars = [['Overall', s.overall], ['Trend', s.trend], ['Momentum', s.momentum], ['Volume', s.volume], ['Valuation', s.valuation], ['News', s.sentiment]].filter((b) => isFinite(num(b[1])));
+  $('hero').innerHTML =
+    '<div class="field ' + c + '" style="color:#0a0a0a"><small>' + esc(r.symbol) + ' · ' + esc(r.name) + '</small>' +
+    '<div class="verdict" style="color:' + (c === 'buy' ? '#0f7a3d' : c === 'sell' ? '#c8102e' : '#8a5a00') + '">' + esc(r.verdict) + '</div>' +
+    '<div><b>' + esc(r.confidence) + '%</b> confidence</div>' +
+    '<div class="price num" style="margin-top:18px">' + inr(r.price) + '</div>' +
+    '<small style="opacity:1;font-weight:600;color:' + (up ? '#0f7a3d' : '#c8102e') + '">' + (up ? '+' : '') + esc(isFinite(num(r.change)) ? num(r.change).toFixed(2) : '—') + ' (' + pct(r.pChange) + ')</small></div>' +
+    '<div class="side"><p>' + esc(r.oneLine) + '</p><div class="hz">' +
+    (r.strategies || []).map((st, i) => '<div><span>' + esc(ICON[i] || st.horizon) + '</span><b class="' + cls(st.action) + '">' + esc(st.action) + '</b></div>').join('') +
+    '</div>' + bars.map(([k, v]) => {
+      const w = Math.min(50, Math.abs(v) / 2), col = v > 10 ? 'var(--buy)' : v < -10 ? 'var(--sell)' : 'var(--hold)';
+      return '<div class="bar"><span>' + k + '</span><div class="track"><i style="background:' + col + ';width:' + w + '%;left:' + (v >= 0 ? 50 : 50 - w) + '%"></i></div><b class="num" style="color:' + col + '">' + (v > 0 ? '+' : '') + Math.round(v) + '</b></div>';
+    }).join('') + '<p class="note" style="margin-top:8px">Scores run from −100 (bearish) to +100 (bullish).</p></div>';
+}
+
+function stratCard(st, i) {
+  const c = cls(st.action);
+  const row = (k, v, color) => v ? '<div><span>' + k + '</span><b' + (color ? ' class="' + color + '"' : '') + '>' + v + '</b></div>' : '';
+  return '<div class="card"><div class="head"><div><h3>' + esc(st.horizon) + '</h3></div><span class="pill ' + c + '">' + esc(st.action) + ' · ' + esc(st.confidence) + '%</span></div>' +
+    '<div>' + esc(st.summary) + '</div><div class="plan">' +
+    row('Entry', esc(st.entry)) + row('Stop loss', isFinite(num(st.stopLoss)) ? inr(st.stopLoss) : '', 'sell') +
+    row('Targets', (st.targets || []).filter((t) => isFinite(num(t))).map(inr).join(' → '), 'buy') +
+    row('Risk : reward', isFinite(num(st.riskReward)) ? '1 : ' + esc(st.riskReward) : '') + row('Holding', esc(st.holding)) +
+    '</div><div class="lab">Why</div><ul class="why">' + (st.reasons || []).map((x) => '<li class="' + esc(x.impact) + '">' + esc(x.text) + '</li>').join('') +
+    '</ul><div class="lab">Rules to follow</div><ul>' + (st.rules || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+}
+
+function renderPanel() {
+  const r = report;
+  $('tabs').innerHTML = TABS.map((t) => '<button class="tab" role="tab" aria-selected="' + (t === tab) + '" data-t="' + t + '">' + t + '</button>').join('');
+  let h = '';
+  if (tab === 'Strategies') {
+    const pv = pivots(num(r.prevHigh), num(r.prevLow), num(r.prevClose));
+    h = '<div class="grid">' + (r.strategies || []).map(stratCard).join('') + '</div>';
+    if (pv) h += '<div class="card" style="margin-top:16px"><h3>Pivot and CPR levels for the next session</h3><p class="note">Calculated here from the last session: high ' + inr(r.prevHigh) + ', low ' + inr(r.prevLow) + ', close ' + inr(r.prevClose) + '.</p><div class="kv">' +
+      Object.entries(pv).map(([k, v]) => '<div><span>' + k + '</span><b class="' + (/R|top/.test(k) ? 'sell' : /S|bottom/.test(k) ? 'buy' : '') + '">' + inr(v) + '</b></div>').join('') + '</div></div>';
+  } else if (tab === 'Predictions') {
+    const price = num(r.price);
+    h = '<div class="card" style="margin-top:12px"><h2>Price outlook</h2><p class="note">Expected price, with the range the price stays inside about 2 times in 3. Short horizons are close to a coin flip for any stock: trade the levels and stop losses, not the forecast.</p>' +
+      (r.predictions || []).map((p) => {
+        const lo = num(p.low), hi = num(p.high), ex = num(p.expected), span = hi - lo || 1;
+        const at = (v) => Math.max(0, Math.min(100, (v - lo) / span * 100));
+        const up = ex >= price, ch = (ex / price - 1) * 100;
+        return '<div class="pred"><div><b>' + esc(p.horizon) + '</b><small>Chance of rise ' + esc(p.probabilityUp) + '%</small></div>' +
+          '<div class="rng"><em style="left:' + at(price) + '%"></em><i style="left:' + at(ex) + '%;background:' + (up ? 'var(--buy)' : 'var(--sell)') + '"></i></div>' +
+          '<div style="text-align:right"><b class="num ' + (up ? 'buy' : 'sell') + '">' + inr(ex) + '</b><small>' + pct(ch) + ' · ' + inr(lo) + '–' + inr(hi) + '</small></div></div>';
+      }).join('') + '<p class="note">Grey line is today’s price; the dot is the expected price.</p></div>';
+  } else if (tab === 'Why') {
+    h = '<div class="grid"><div class="card"><h2>Why this verdict</h2><ul class="why">' + (r.why || []).map((x) => '<li class="' + esc(x.impact) + '">' + esc(x.text) + '</li>').join('') + '</ul></div>' +
+      '<div class="card"><h2>Risks to watch</h2><ul>' + (r.risks || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>';
+  } else if (tab === 'Key values') {
+    h = '<div class="card" style="margin-top:12px"><div class="kv">' + (r.keyValues || []).map((k) => '<div><span>' + esc(k.label) + '</span><b>' + esc(k.value) + '</b></div>').join('') + '</div></div>';
+  } else {
+    const items = r.news || [];
+    h = '<div class="card news" style="margin-top:12px"><h2>Recent news</h2>' + (items.length ? items.map((n) => {
+      const u = safeUrl(n.url), tone = n.tone === 'positive' ? 'buy' : n.tone === 'negative' ? 'sell' : '';
+      return (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' : '<a>') + '<b>' + esc(n.title) + '</b><small>' + esc(n.source) + (n.tone ? ' · <span class="' + tone + '">' + esc(n.tone) + '</span>' : '') + '</small></a>';
+    }).join('') : '<p class="note">No recent news found.</p>') + '</div>';
+    if (sources.length) h += '<div class="card news" style="margin-top:16px"><h2>Sources used</h2>' + sources.map((s) => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener"><b>' + esc(s.title || s.url) + '</b><small>' + esc(s.url) + '</small></a>').join('') + '</div>';
+  }
+  $('panel').innerHTML = h;
+}
+
+function render() { renderStatus(); renderHero(); renderPanel(); }
+
+function prompt(sym) {
+  return `You are the analysis engine of "StockSense NSE", an educational stock-analysis app for the Indian market.
+Today is ${new Date().toDateString()}. Analyse the NSE-listed stock with symbol "${sym}".
+
+STEP 1 — Search the web for CURRENT data. Prefer nseindia.com, then moneycontrol, economictimes, livemint, business-standard, screener.in, tickertape, Reuters. Find:
+latest traded price, change and % change, previous session's high/low/close, day range, 52-week high and low, P/E and sector/industry P/E, market cap, volume and delivery %,
+the stock's trend vs its 50-day and 200-day moving averages and RSI(14) if reported, recent returns (1 month, 1 year), and news from the last 2–3 weeks (results, orders, ratings, regulatory events, analyst views) from Indian AND global publishers.
+If the symbol is not a valid NSE equity, return {"error":"<short explanation, suggest the correct symbol>"}.
+
+STEP 2 — Decide like a disciplined analyst. Weigh: trend 30%, momentum 25%, news sentiment 20%, valuation vs sector 15%, volume/delivery 10%.
+Score each factor from -100 (bearish) to +100 (bullish). Verdict: overall >= 45 STRONG BUY, >= 15 BUY, > -15 HOLD, > -45 SELL, else STRONG SELL.
+Use realistic, tick-rounded (0.05) price levels. Stops from volatility (about 1.5x daily ATR for swing, 0.3–0.4x ATR for intraday, below the 200-DMA or a major support for long term). Targets at least 1.5x the risk.
+Intraday plan uses CPR/pivots from the previous session's high/low/close, VWAP and the 15-minute opening range; give both a LONG trigger and a SHORT trigger.
+The fourth strategy is your own: state the market regime (trending or range-bound, bullish or bearish) and pick trend-pullback, trend-short or mean-reversion accordingly.
+Predictions: expected price and a ~68% range (±1 standard deviation from the stock's volatility) for next trading day, 1 week, 1 month, 3 months, 1 year; probabilityUp 30–70 for short horizons. Be honest: no hype.
+Every reason must cite a concrete number you found. Never invent figures: if a value was not found, say "not found" in keyValues and do not use it.
+
+STEP 3 — Return ONLY this JSON (no markdown):
+{"symbol":"${sym}","name":"company name","price":number,"change":number,"pChange":number,"asOf":"date/time of the price",
+"prevHigh":number,"prevLow":number,"prevClose":number,
+"verdict":"STRONG BUY|BUY|HOLD|SELL|STRONG SELL","confidence":35-92,"oneLine":"one sentence: verdict and the 2 main reasons",
+"scores":{"overall":n,"trend":n,"momentum":n,"volume":n,"valuation":n,"sentiment":n},
+"keyValues":[{"label":"...","value":"..."}] (10-14 items: price, day range, 52-week range, P/E vs sector P/E, market cap, volume, delivery %, 50/200 DMA, RSI, 1M and 1Y return...),
+"strategies":[4 objects in this order: long term (1–3 years) action BUY|ACCUMULATE|HOLD|AVOID; short term/swing (1–4 weeks) action BUY|SELL|WAIT; intraday action BUY|SELL|WAIT; StockSense strategy (name the method in horizon) action BUY|SELL|WAIT.
+ Each: {"horizon":"...","action":"...","confidence":n,"summary":"...","entry":"text with prices","stopLoss":number,"targets":[n,n],"riskReward":number,"holding":"...","rules":["3-5 rules"],"reasons":[{"text":"...","impact":"positive|negative|neutral"}]}],
+"predictions":[{"horizon":"Next trading day","expected":n,"low":n,"high":n,"probabilityUp":n}, ... "1 week","1 month","3 months","1 year"],
+"why":[{"text":"...","impact":"positive|negative|neutral"}] (6-10 items),
+"risks":["3-6 items"],
+"news":[{"title":"...","source":"publisher","url":"https://...","tone":"positive|negative|neutral"}] (up to 8, newest first)}`;
+}
+
+function valid(r) {
+  return r && typeof r === 'object' && typeof r.verdict === 'string' && isFinite(num(r.price)) && Array.isArray(r.strategies) && r.strategies.length >= 3 && Array.isArray(r.predictions);
+}
+
+async function analyse(sym) {
+  sym = sym.trim().toUpperCase().replace(/[^A-Z0-9&_-]/g, '');
+  if (!sym || busy) return;
+  const api = window.claude ? await window.claude.use('sample') : null;
+  if (!api) { $('status').textContent = 'Live analysis needs this page to be opened in Claude. The example below still works.'; return; }
+  busy = true; $('go').disabled = true;
+  const t0 = Date.now();
+  const steps = ['Searching NSE and market sites for the live price', 'Reading recent news from India and abroad', 'Checking valuation, trend and momentum', 'Building the strategies and price outlook'];
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    $('status').innerHTML = '<span class="load"><span class="spin"></span>' + esc(steps[Math.min(steps.length - 1, Math.floor(s / 15))]) + ' for ' + esc(sym) + '… ' + s + 's</span>';
+  }, 500);
+  try {
+    const lim = await api.limits();
+    const search = !!lim?.webSearch;
+    const res = await api.json(prompt(sym), { webSearch: search, modelTier: 'complex' });
+    if (res && res.error) throw { message: res.error };
+    if (!valid(res)) throw { message: 'The analysis came back incomplete. Please try again.' };
+    report = res;
+    sources = (res.news || []).filter((n) => safeUrl(n.url)).map((n) => ({ url: n.url, title: n.source + ': ' + n.title }));
+    mode = search ? 'live' : 'memory';
+    tab = 'Strategies';
+    try { localStorage.setItem('ss:last', sym); } catch (e) {}
+    busy = false; clearInterval(tick);
+    render();
+    if (!search) $('status').innerHTML = 'Web search is not available here, so this analysis of <b>' + esc(res.name || sym) + '</b> is from Claude’s memory, not live prices. Treat the numbers as rough.';
+  } catch (e) {
+    busy = false; clearInterval(tick);
+    const msg = e && e.code === 'rate_limited' ? 'Too many requests just now. Wait a minute and try again.'
+      : e && e.code === 'not_granted' ? 'Live analysis was not allowed. Allow Claude access when asked to analyse a stock.'
+      : (e && e.message) || 'Something went wrong. Please try again.';
+    $('status').textContent = msg;
+  } finally { $('go').disabled = false; }
+}
+
+$('chips').innerHTML = POP.map((s) => '<button class="chip" type="button" data-s="' + s + '">' + s + '</button>').join('');
+$('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (b) { $('sym').value = b.dataset.s; analyse(b.dataset.s); } });
+$('f').addEventListener('submit', (e) => { e.preventDefault(); analyse($('sym').value); });
+$('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; renderPanel(); } });
+try { const last = localStorage.getItem('ss:last'); if (last) $('sym').value = last; } catch (e) {}
+window.claude?.hot?.snapshot?.(() => ({ report, mode, tab, sources }));
+const boot = (d) => { if (d && d.report) { report = d.report; mode = d.mode; tab = d.tab || tab; sources = d.sources || []; } render(); };
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
